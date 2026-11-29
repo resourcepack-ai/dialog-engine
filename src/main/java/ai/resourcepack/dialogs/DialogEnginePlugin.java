@@ -67,9 +67,11 @@ public final class DialogEnginePlugin extends JavaPlugin implements Listener {
                 .permission("dialogengine.update")
                 .enabledWhen(() -> getConfig().getBoolean("update-check", true))
                 .player((player, update) -> Engine.tell(player, "<#3670f8>Dialog Engine</#3670f8> <dark_gray>»</dark_gray> "
-                                + "<gray>Dialog Engine <#3670f8>" + update.latest() + "</#3670f8> is out (you have "
+                                + "<gray><#3670f8>" + update.latest() + "</#3670f8> is out (you have "
                                 + update.running() + "). <#3670f8><u><click:open_url:'" + update.url()
-                                + "'><hover:show_text:'" + update.url() + "'>Get it on SpigotMC</hover></click></u>"));
+                                + "'><hover:show_text:'" + update.url() + "'>Update</hover></click></u></#3670f8> "
+                                + "<dark_gray>·</dark_gray> <#8c9eff><u><click:open_url:'" + ai.resourcepack.common.banner.StartupBanner.DISCORD
+                                + "'><hover:show_text:'" + ai.resourcepack.common.banner.StartupBanner.DISCORD + "'>Discord</hover></click></u></#8c9eff>"));
         // Asked now, so the answer is usually back in time for the banner.
         banner.updates(updates);
         // The format, written for an AI agent to read. Replaced on every start,
