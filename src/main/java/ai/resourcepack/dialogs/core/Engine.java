@@ -119,6 +119,13 @@ public final class Engine implements DialogEngineAPI {
     /** Each player's clicks this second: {second, count}. */
     private final Map<UUID, long[]> clickRate = new ConcurrentHashMap<>();
     /**
+     * The last drawing each player pressed a button on that ends with the press
+     * (anything but "none"): one press of it counts. On Folia a click's token
+     * is looked up on a network thread before the hop to the player's region,
+     * so two copies of one click could both find it before the first forgot it.
+     */
+    private final Map<UUID, Long> answered = new ConcurrentHashMap<>();
+    /**
      * How many clicks (button presses and drawn-dialog clicks) a player gets a
      * second. Each one can redraw a dialog, which is main-thread work (lists,
      * placeholders), so a modified client sending hundreds must not get
@@ -468,6 +475,7 @@ public final class Engine implements DialogEngineAPI {
         shownAfter.remove(player.getUniqueId());
         onWaitingScreen.remove(player.getUniqueId());
         clickRate.remove(player.getUniqueId());
+        answered.remove(player.getUniqueId());
         clicks.forget(player.getUniqueId());
         quick.forget(player.getUniqueId());
     }
@@ -569,6 +577,9 @@ public final class Engine implements DialogEngineAPI {
      * the game puts each of those up in place of the screen it had.
      */
     public void otherScreen(Player player) {
+        // Its buttons went with it: none of them can be pressed by a real client now.
+        clicks.forgetScreen(player.getUniqueId());
+        drawn.retire(player);
         closed(player, DialogCloseEvent.Reason.SCREEN, null);
     }
 
@@ -747,7 +758,15 @@ public final class Engine implements DialogEngineAPI {
         if (sentAs == Defs.After.WAIT_FOR_RESPONSE) clickedWaiting(player);
         // A seamless dialog stays on the screen, clickable, until the engine
         // answers. Its other buttons are over: this click decides what comes next.
-        if (sentAs == Defs.After.SEAMLESS) clicks.forgetScreen(player.getUniqueId());
+        // So are those of a dialog the click closed (close) or covered with the
+        // waiting screen (wait), which no real client can press again: their
+        // tokens used to live until click-lifetime-minutes, so a modified client
+        // could replay a close button (a reward's [console] give) for half an hour.
+        // Only "none" (stay open) keeps its buttons.
+        if (sentAs != Defs.After.NONE) {
+            if (drawing >= 0 && Long.valueOf(drawing).equals(answered.put(player.getUniqueId(), drawing))) return;
+            clicks.forgetScreen(player.getUniqueId());
+        }
         Scope drawnScope = new Scope(this, player, def.id(), session.values, session.untrusted, null, null);
         if (alias != null && !row.isEmpty()) drawnScope = drawnScope.withRow(alias, row);
         if ((button.permission() != null && !player.hasPermission(button.permission())) || !Conditions.test(button.condition(), drawnScope)) {
@@ -787,7 +806,11 @@ public final class Engine implements DialogEngineAPI {
                     }
                     case SLIDER -> {
                         Float f = view.number(key);
-                        if (f != null && !f.isNaN()) v = Text.number(Math.max(in.min(), Math.min(in.max(), f)));
+                        if (f != null && !f.isNaN()) {
+                            // The client only offers the slider's steps; a modified one need not.
+                            if (in.step() != null && in.step() > 0) f = in.min() + Math.round((f - in.min()) / in.step()) * in.step();
+                            v = Text.number(Math.max(in.min(), Math.min(in.max(), f)));
+                        }
                     }
                 }
             }
