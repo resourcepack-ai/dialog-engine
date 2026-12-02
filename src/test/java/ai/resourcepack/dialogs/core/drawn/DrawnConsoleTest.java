@@ -100,4 +100,33 @@ class DrawnConsoleTest {
         // A key clicked one way never runs the other way's actions.
         assertEquals(null, DrawnDialogs.rewritten("rp run " + foodKey, actions, consoles));
     }
+
+    /**
+     * A live grid's "When a slot is clicked": Studio fills {@code {slot}} in per
+     * slot (the inventory's numbers are Bukkit's), so each slot's command is
+     * allowed, and each slot's console command has a key of its own.
+     */
+    @Test
+    void aLiveGridsClickIsAllowedForEverySlot() {
+        Map<String, Object> spec = Map.of("children", List.of(
+                Map.of("slots", "inventory",
+                        "onClick", Map.of("action", "console_command", "value", "eco give {player} {slot}")),
+                Map.of("slots", List.of(3, 2), "container", "api.shop",
+                        "onClick", Map.of("action", "run_command", "value", "sell {slot}"))));
+        Map<String, String> consoles = DrawnFiles.consoleCommands(spec);
+        assertEquals("eco give {player} 0", consoles.get(DrawnFiles.consoleKey("eco give {player} 0")));
+        assertEquals("eco give {player} 35", consoles.get(DrawnFiles.consoleKey("eco give {player} 35")));
+        assertFalse(consoles.containsKey(DrawnFiles.consoleKey("eco give {player} 36")));
+        Set<String> allowed = DrawnFiles.commands(spec);
+        assertTrue(allowed.contains("sell 0") && allowed.contains("sell 5"), allowed.toString());
+    }
+
+    /** A grid of the author's own items keeps its clicks as written: Studio fills nothing in there. */
+    @Test
+    void aGridOfChosenItemsHasNoSlotNumbers() {
+        Map<String, Object> spec = Map.of("slots", List.of(3, 1),
+                "onClicks", List.of(Map.of("action", "run_command", "value", "buy {slot}")));
+        assertTrue(DrawnFiles.slotNumbers(spec).isEmpty());
+        assertFalse(DrawnFiles.commands(spec).contains("buy 0"));
+    }
 }

@@ -217,7 +217,7 @@ public final class DrawnFiles {
         if (spec == null) return out;
         Set<String> written = new LinkedHashSet<>();
         collect(spec, written);
-        for (String text : withRows(written, lists(spec))) {
+        for (String text : withSlots(withRows(written, lists(spec)), slotNumbers(spec))) {
             String c = commandText(text);
             if (!c.isEmpty()) out.add(c);
         }
@@ -246,8 +246,9 @@ public final class DrawnFiles {
         clicks(spec, clicks);
         if (clicks.isEmpty()) return out;
         Map<String, ListRows> lists = lists(spec);
+        Set<Integer> slots = slotNumbers(spec);
         for (Click click : clicks) {
-            for (String value : withRows(List.of(click.value()), lists)) keyed(click.console(), value, out);
+            for (String value : withSlots(withRows(List.of(click.value()), lists), slots)) keyed(click.console(), value, out);
         }
         return out;
     }
@@ -305,6 +306,95 @@ public final class DrawnFiles {
             hash *= 0x01000193;
         }
         return String.format("%08x", hash);
+    }
+
+    // ------------------------------------------------------------------ slots
+
+    /**
+     * What a live grid's click says for "this slot": Studio fills it in as the
+     * dialog is built, per slot, with the slot's number in its container
+     * (Studio's {@code liveSlotClick}), so a grid of the inventory whose click
+     * is {@code sell {slot}} runs {@code sell 5} from slot 5. dialog.yml keeps
+     * the template, so each number a live grid draws is allowed and keyed
+     * here. Before 0.8.4 only the template was, and every such click ran
+     * nothing ("the drawing runs a command dialog.yml does not have").
+     */
+    static final String SLOT_PLACEHOLDER = "{slot}";
+
+    /** The most columns and rows Studio draws a grid with (its {@code SLOTS_MAX_COLUMNS}, {@code SLOTS_MAX_ROWS}). */
+    private static final int SLOTS_MAX_COLUMNS = 13;
+    private static final int SLOTS_MAX_ROWS = 8;
+
+    /** Every slot number a live grid in the document can fill {@code {slot}} with. */
+    static Set<Integer> slotNumbers(Object spec) {
+        Set<Integer> out = new java.util.TreeSet<>();
+        slotNumbers(spec, out);
+        return out;
+    }
+
+    private static void slotNumbers(Object value, Set<Integer> out) {
+        if (value instanceof Map<?, ?> map) {
+            if (map.containsKey("slots")) gridNumbers(map, out);
+            for (Object v : map.values()) slotNumbers(v, out);
+        } else if (value instanceof List<?> list) {
+            for (Object v : list) slotNumbers(v, out);
+        }
+    }
+
+    /**
+     * One grid's numbers, as Studio's {@code liveSlotKeyAt} gives them: the
+     * inventory's are Bukkit's (0-8 the hotbar, 9-35 above it), the ender
+     * chest's 0-26, and a container's row by row from 0. A grid of the
+     * author's own items has none: Studio leaves its clicks as written.
+     */
+    private static void gridNumbers(Map<?, ?> grid, Set<Integer> out) {
+        Object slots = grid.get("slots");
+        if (slots instanceof String live) {
+            switch (live) {
+                case "inventory", "all" -> range(0, 36, out);
+                case "storage" -> range(9, 36, out);
+                case "hotbar" -> range(0, 9, out);
+                case "enderchest", "ender" -> range(0, 27, out);
+                default -> { }
+            }
+            return;
+        }
+        if (!(grid.get("container") instanceof String container) || container.isBlank()) return;
+        int columns;
+        int rows;
+        if (slots instanceof List<?> dims && !dims.isEmpty()) {
+            columns = whole(dims.get(0), SLOTS_MAX_COLUMNS);
+            rows = dims.size() > 1 ? whole(dims.get(1), SLOTS_MAX_ROWS) : 1;
+        } else if (slots instanceof Number n) {
+            columns = whole(n, SLOTS_MAX_COLUMNS);
+            rows = 1;
+        } else {
+            return;
+        }
+        range(0, columns * rows, out);
+    }
+
+    /** Studio's {@code whole}: a number rounded into 1..max, anything else 1. */
+    private static int whole(Object v, int max) {
+        if (!(v instanceof Number n)) return 1;
+        double d = n.doubleValue();
+        if (Double.isNaN(d) || Double.isInfinite(d)) return 1;
+        return (int) Math.max(1, Math.min(max, Math.round(d)));
+    }
+
+    private static void range(int from, int to, Set<Integer> out) {
+        for (int i = from; i < to; i++) out.add(i);
+    }
+
+    /** Each text, and a copy of each one that says {@code {slot}} for every slot number. */
+    private static Set<String> withSlots(Collection<String> texts, Set<Integer> numbers) {
+        Set<String> out = new LinkedHashSet<>(texts);
+        if (numbers.isEmpty()) return out;
+        for (String text : texts) {
+            if (!text.contains(SLOT_PLACEHOLDER)) continue;
+            for (int n : numbers) out.add(text.replace(SLOT_PLACEHOLDER, String.valueOf(n)));
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------ lists
