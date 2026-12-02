@@ -95,10 +95,22 @@ public final class ItemPictures implements DialogItems.Pictures {
     private static final int ENTRY_BUDGET = 20_000;
     private static final long MAX_ZIP_BYTES = 512L * 1024 * 1024;
 
-    /** What the last build found: a picture's key to the character that draws it. */
-    private volatile Map<String, String> glyphs = Map.of();
-    private volatile Index index = Index.EMPTY;
-    private final Map<Facts, String> answers = new ConcurrentHashMap<>();
+    /**
+     * What the last build found (a picture's key to the character that draws
+     * it, and the index it was drawn from) and the answers worked out from
+     * them, as one object swapped whole. On Folia {@link #of} runs on region
+     * threads while a build runs on the global one; three fields set one by one
+     * let a lookup in between cache an old index's character, which after the
+     * swap pointed at another cell of the new sheet: the wrong picture until
+     * the next rebuild.
+     */
+    private record State(Map<String, String> glyphs, Index index, Map<Facts, String> answers) {
+        State(Map<String, String> glyphs, Index index) {
+            this(glyphs, index, new ConcurrentHashMap<>());
+        }
+    }
+
+    private volatile State state = new State(Map.of(), Index.EMPTY);
 
     // ------------------------------------------------------------------ asked while filling
 
@@ -108,11 +120,12 @@ public final class ItemPictures implements DialogItems.Pictures {
 
     @Override
     public String of(ItemStack stack) {
-        if (index == Index.EMPTY) return null;
+        State now = state;
+        if (now.index() == Index.EMPTY) return null;
         Facts facts = facts(stack);
         if (facts == null) return null;
-        String answer = answers.computeIfAbsent(facts, f -> {
-            String found = glyph(f);
+        String answer = now.answers().computeIfAbsent(facts, f -> {
+            String found = glyph(now, f);
             return found == null ? "" : found;
         });
         return answer.isEmpty() ? null : answer;
@@ -150,11 +163,16 @@ public final class ItemPictures implements DialogItems.Pictures {
 
     /** The character for these facts, or null. */
     String glyph(Facts f) {
+        return glyph(state, f);
+    }
+
+    private static String glyph(State now, Facts f) {
+        Index index = now.index();
         // No pack read: nothing is known about what the client draws, so the "no picture" icon.
         if (index == Index.EMPTY) return null;
         Leaf leaf = index.leaf(f);
         if (leaf == null) return null;
-        String own = glyphs.get(leaf.key());
+        String own = now.glyphs().get(leaf.key());
         if (own != null) return own;
         // The game's own model, untouched by any pack: the vanilla icon.
         String model = id(leaf.model());
@@ -177,12 +195,10 @@ public final class ItemPictures implements DialogItems.Pictures {
      * {@code files} has no icon font: no drawing shows a player's items.
      */
     Built build(Map<String, byte[]> files, List<Path> packs, java.util.logging.Logger log) {
-        answers.clear();
         List<String> fonts = new ArrayList<>();
         for (String name : files.keySet()) if (ICON_FONT.matcher(name).matches()) fonts.add(name);
         if (fonts.isEmpty() || packs.isEmpty()) {
-            glyphs = Map.of();
-            index = Index.EMPTY;
+            state = new State(Map.of(), Index.EMPTY);
             return new Built(Map.of(), 0, 0, List.of());
         }
         List<Pack> read = new ArrayList<>();
@@ -224,8 +240,7 @@ public final class ItemPictures implements DialogItems.Pictures {
                 }
                 files.putAll(added);
             }
-            glyphs = Map.copyOf(glyphsNow);
-            index = idx.withoutPacks();
+            state = new State(Map.copyOf(glyphsNow), idx.withoutPacks());
             return new Built(added, cells.size(), pictures.size(), names);
         } finally {
             for (Pack p : read) p.close();
@@ -984,6 +999,6 @@ public final class ItemPictures implements DialogItems.Pictures {
 
     /** For tests: the character drawing a model, or null. */
     String glyphOf(String key) {
-        return glyphs.get(key);
+        return state.glyphs().get(key);
     }
 }
