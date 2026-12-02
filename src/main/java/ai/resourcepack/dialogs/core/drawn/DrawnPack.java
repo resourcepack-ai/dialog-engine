@@ -147,14 +147,32 @@ public final class DrawnPack {
      */
     public void watchLater(long delayTicks) {
         shaders().scanLater(delayTicks, changed -> {
-            // A plugin that writes its pack after enabling (ItemsAdder's zip) changes the pictures too.
-            boolean items = lastRoot != null && itemPicturesOn()
-                    && !ItemPictures.fingerprint(itemPacks()).equals(picturesFingerprint);
-            if ((changed || items) && lastRoot != null) {
-                build(lastRoot, lastHiddenButtons);
-                sendAll();
+            if (lastRoot == null) return;
+            if (changed) {
+                rebuild();
+                return;
             }
+            // A plugin that writes its pack after enabling (ItemsAdder's zip) changes the pictures too.
+            // Finding the packs walks every plugin's folder (up to 20,000 entries each), so it is
+            // done off the global thread, which on a big server it would hold for a second or more.
+            if (!itemPicturesOn()) return;
+            Path own = engine.plugin().getDataFolder().toPath();
+            List<Path> others = otherFolders();
+            String before = picturesFingerprint;
+            Tasks.async(engine.plugin(), () -> {
+                String now = ItemPictures.fingerprint(ItemPictures.locate(own, others));
+                if (!now.equals(before) && engine.plugin().isEnabled()) {
+                    Tasks.global(engine.plugin(), () -> {
+                        if (lastRoot != null && before.equals(picturesFingerprint)) rebuild();
+                    });
+                }
+            });
         });
+    }
+
+    private void rebuild() {
+        build(lastRoot, lastHiddenButtons);
+        sendAll();
     }
 
     /** Where a live item slot finds the picture of another plugin's item. */
@@ -168,11 +186,16 @@ public final class DrawnPack {
 
     /** Every resource pack on the server to read items from: {@code item-packs/}, then every other plugin's folder. */
     private List<Path> itemPacks() {
+        return ItemPictures.locate(engine.plugin().getDataFolder().toPath(), otherFolders());
+    }
+
+    /** Every other plugin's data folder. */
+    private List<Path> otherFolders() {
         List<Path> others = new ArrayList<>();
         for (Plugin other : engine.plugin().getServer().getPluginManager().getPlugins()) {
             if (other != engine.plugin()) others.add(other.getDataFolder().toPath());
         }
-        return ItemPictures.locate(engine.plugin().getDataFolder().toPath(), others);
+        return others;
     }
 
     /** Draws other plugins' items into the icon fonts, when a drawing shows a player's items. */
