@@ -243,6 +243,12 @@ public final class DrawnPack {
                 engine.plugin().getLogger().info("Drawn dialogs show " + built.drawn() + " items from other packs in item slots"
                         + (built.drawn() < built.found() ? " (" + (built.found() - built.drawn()) + " more did not fit)" : "")
                         + ", read from " + built.packs().size() + " pack" + (built.packs().size() == 1 ? "" : "s") + ".");
+            } else {
+                // Said, because the result is otherwise only a question mark in a slot.
+                engine.plugin().getLogger().info("Drawn dialogs found no custom item pictures to show in item slots ("
+                        + (built.packs().isEmpty() ? "no resource pack in other plugins' folders"
+                                : "read " + built.packs().size() + " pack" + (built.packs().size() == 1 ? "" : "s") + ", none with a flat item")
+                        + "). Put the pack your players get in " + engine.plugin().getDataFolder().getName() + "/item-packs/ to show its items.");
             }
         } catch (RuntimeException | LinkageError e) {
             engine.plugin().getLogger().warning("Could not draw other plugins' items for drawn dialogs: " + e);

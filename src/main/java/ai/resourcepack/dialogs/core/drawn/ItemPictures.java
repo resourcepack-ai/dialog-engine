@@ -170,8 +170,20 @@ public final class ItemPictures implements DialogItems.Pictures {
         Index index = now.index();
         // No pack read: nothing is known about what the client draws, so the "no picture" icon.
         if (index == Index.EMPTY) return null;
-        Leaf leaf = index.leaf(f);
-        if (leaf == null) return null;
+        // A composite (a layered tool, RP Engine's item made of parts) is every part drawn over
+        // the one before: each part's own character, a step back between them, as the "picked
+        // up" light is put under an item. A part with no flat picture is left out.
+        StringBuilder out = new StringBuilder();
+        for (Leaf leaf : index.leaves(f)) {
+            String one = glyphOfLeaf(now, index, leaf);
+            if (one == null) continue;
+            if (out.length() > 0) out.append((char) DialogItems.BACK);
+            out.append(one);
+        }
+        return out.length() == 0 ? null : out.toString();
+    }
+
+    private static String glyphOfLeaf(State now, Index index, Leaf leaf) {
         String own = now.glyphs().get(leaf.key());
         if (own != null) return own;
         // The game's own model, untouched by any pack: the vanilla icon.
@@ -327,10 +339,15 @@ public final class ItemPictures implements DialogItems.Pictures {
      * Every resource pack on this server worth reading for items: whatever is
      * in {@code own/item-packs/}, then each other plugin's folder, as deep as
      * {@link #MAX_DEPTH}, a zip or a folder with a {@code pack.mcmeta} that
-     * has {@code assets} beside it.
+     * has {@code assets} beside it. The packs found in other plugins' folders
+     * come newest first: the first pack to define an item is the one read, and
+     * a plugin keeps older copies of its pack beside the one it serves (RP
+     * Engine's squashed and merged copies, a previous build), so the newest is
+     * the likeliest to be what the players have.
      */
     static List<Path> locate(Path ownFolder, Collection<Path> otherFolders) {
         List<Path> out = new ArrayList<>();
+        List<Path> others = new ArrayList<>();
         Path extra = ownFolder.resolve("item-packs");
         if (Files.isDirectory(extra)) {
             try (var list = Files.list(extra)) {
@@ -350,7 +367,7 @@ public final class ItemPictures implements DialogItems.Pictures {
                     public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
                         if (--budget[0] < 0) return FileVisitResult.TERMINATE;
                         if (!dir.equals(folder) && Files.isRegularFile(dir.resolve("pack.mcmeta")) && Files.isDirectory(dir.resolve("assets"))) {
-                            out.add(dir);
+                            others.add(dir);
                             return FileVisitResult.SKIP_SUBTREE;
                         }
                         return FileVisitResult.CONTINUE;
@@ -360,7 +377,7 @@ public final class ItemPictures implements DialogItems.Pictures {
                     public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
                         if (--budget[0] < 0) return FileVisitResult.TERMINATE;
                         if (file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip") && attrs.size() < MAX_ZIP_BYTES && isPack(file)) {
-                            out.add(file);
+                            others.add(file);
                         }
                         return FileVisitResult.CONTINUE;
                     }
@@ -374,7 +391,25 @@ public final class ItemPictures implements DialogItems.Pictures {
                 // A folder that cannot be walked has no pack for us.
             }
         }
+        Map<Path, Long> times = new HashMap<>();
+        for (Path p : others) times.put(p, modified(p));
+        others.sort((x, y) -> Long.compare(times.get(y), times.get(x)));
+        out.addAll(others);
         return out;
+    }
+
+    /** When a pack last changed: a zip's own time, a folder's {@code pack.mcmeta}'s or its newest item definition's. */
+    private static long modified(Path p) {
+        try {
+            if (!Files.isDirectory(p)) return Files.getLastModifiedTime(p).toMillis();
+            long newest = Files.getLastModifiedTime(p.resolve("pack.mcmeta")).toMillis();
+            try (var walk = Files.walk(p.resolve("assets"), 3)) {
+                for (Path f : (Iterable<Path>) walk::iterator) newest = Math.max(newest, Files.getLastModifiedTime(f).toMillis());
+            }
+            return newest;
+        } catch (IOException | RuntimeException e) {
+            return 0;
+        }
     }
 
     /** What the packs are, as one string: their paths, sizes and times, so a rebuild is only done for a change. */
@@ -618,33 +653,36 @@ public final class ItemPictures implements DialogItems.Pictures {
             return json.containsKey(path(model, "models"));
         }
 
-        /** The model a client draws for these facts in a GUI, or null. */
-        Leaf leaf(Facts f) {
+        /**
+         * The models a client draws for these facts in a GUI, bottom first:
+         * one, or a composite's every part; empty when nothing is known.
+         */
+        List<Leaf> leaves(Facts f) {
             String definition = id(f.model() != null ? f.model() : f.material());
             JsonObject def = json.get(path(definition, "items"));
             // No pack here defines it: whatever draws it is a pack this server does not hold (or
             // none, and its model data changes nothing), so nothing can be said. The question mark.
-            if (def == null) return null;
-            return evaluate(def.get("model"), f, 0);
+            if (def == null) return List.of();
+            List<Leaf> out = new ArrayList<>();
+            evaluate(def.get("model"), f, 0, out);
+            return out;
         }
 
-        private Leaf evaluate(JsonElement e, Facts f, int depth) {
-            if (!(e instanceof JsonObject node) || depth > 32) return null;
+        private void evaluate(JsonElement e, Facts f, int depth, List<Leaf> out) {
+            if (!(e instanceof JsonObject node) || depth > 32) return;
             String type = id(str(node, "type"));
             switch (type) {
                 case "minecraft:model": {
                     String model = str(node, "model");
-                    return model == null ? null : new Leaf(model, tints(node.get("tints")));
+                    if (model != null) out.add(new Leaf(model, tints(node.get("tints"))));
+                    return;
                 }
                 case "minecraft:composite": {
-                    // The first part with a picture: one icon cannot be two models.
+                    // Every part, each drawn over the ones before it, as the game draws them.
                     if (node.get("models") instanceof JsonArray parts) {
-                        for (JsonElement part : parts) {
-                            Leaf l = evaluate(part, f, depth + 1);
-                            if (l != null) return l;
-                        }
+                        for (JsonElement part : parts) evaluate(part, f, depth + 1, out);
                     }
-                    return null;
+                    return;
                 }
                 case "minecraft:condition": {
                     boolean value = false;
@@ -652,7 +690,8 @@ public final class ItemPictures implements DialogItems.Pictures {
                         int i = integer(node, "index", 0);
                         value = i < f.flags().size() && Boolean.TRUE.equals(f.flags().get(i));
                     }
-                    return evaluate(node.get(value ? "on_true" : "on_false"), f, depth + 1);
+                    evaluate(node.get(value ? "on_true" : "on_false"), f, depth + 1, out);
+                    return;
                 }
                 case "minecraft:select": {
                     String property = id(str(node, "property"));
@@ -668,11 +707,13 @@ public final class ItemPictures implements DialogItems.Pictures {
                     if (value != null && node.get("cases") instanceof JsonArray cases) {
                         for (JsonElement c : cases) {
                             if (c instanceof JsonObject kase && matches(kase.get("when"), value)) {
-                                return evaluate(kase.get("model"), f, depth + 1);
+                                evaluate(kase.get("model"), f, depth + 1, out);
+                                return;
                             }
                         }
                     }
-                    return evaluate(node.get("fallback"), f, depth + 1);
+                    evaluate(node.get("fallback"), f, depth + 1, out);
+                    return;
                 }
                 case "minecraft:range_dispatch": {
                     float value = 0;
@@ -694,11 +735,12 @@ public final class ItemPictures implements DialogItems.Pictures {
                             }
                         }
                     }
-                    return evaluate(best != null ? best : node.get("fallback"), f, depth + 1);
+                    evaluate(best != null ? best : node.get("fallback"), f, depth + 1, out);
+                    return;
                 }
                 default:
                     // special (a chest, a shield), empty, a bundle's selected item: no flat picture.
-                    return null;
+                    return;
             }
         }
 

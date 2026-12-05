@@ -1,6 +1,7 @@
 package ai.resourcepack.dialogs.core.drawn;
 
 import ai.resourcepack.dialogruntime.DialogItemIcons;
+import ai.resourcepack.dialogruntime.DialogItems;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
@@ -194,5 +195,66 @@ class ItemPicturesTest {
         assertEquals(0xFF00FF00, sheet.getRGB(5, 5), "a white texture under a constant green tint, fitted from 32 to 16");
         assertEquals(String.valueOf(DialogItemIcons.glyph("stick")),
                 pictures.glyph(new ItemPictures.Facts("minecraft:stick", null, List.of(), List.of(), List.of("other"))));
+    }
+
+    /** A folder pack whose {@code stick} definition is {@code definition}, with two flat parts, a blade and a gem. */
+    private Path partsPack(String name, String definition) throws IOException {
+        Path root = dir.resolve(name).resolve("pack");
+        Files.createDirectories(root.resolve("assets/minecraft/items"));
+        Files.createDirectories(root.resolve("assets/shop/models/item"));
+        Files.createDirectories(root.resolve("assets/shop/textures/item"));
+        Files.writeString(root.resolve("pack.mcmeta"), "{\"pack\":{\"pack_format\":46,\"description\":\"\"}}");
+        Files.writeString(root.resolve("assets/minecraft/items/stick.json"), definition);
+        for (String part : List.of("blade", "gem", "hilt")) {
+            Files.writeString(root.resolve("assets/shop/models/item/" + part + ".json"),
+                    "{\"parent\":\"item/handheld\",\"textures\":{\"layer0\":\"shop:item/" + part + "\"}}");
+        }
+        Files.write(root.resolve("assets/shop/textures/item/blade.png"), png(16, 16, 0xFF0000FF));
+        Files.write(root.resolve("assets/shop/textures/item/gem.png"), leftHalf(0xFFFF0000));
+        Files.write(root.resolve("assets/shop/textures/item/hilt.png"), png(16, 16, 0xFF00FF00));
+        return root;
+    }
+
+    private static ItemPictures.Facts stick(String... strings) {
+        return new ItemPictures.Facts("minecraft:stick", null, List.of(), List.of(), List.of(strings));
+    }
+
+    @Test
+    void drawsEveryPartOfACompositeOverTheOneBefore() throws IOException {
+        // RP Engine's item made of parts: a composite of selects on custom model data strings.
+        Path root = partsPack("RPEngine", """
+                {"model":{"type":"minecraft:composite","models":[
+                  {"type":"minecraft:select","property":"minecraft:custom_model_data","index":0,
+                    "cases":[{"when":"blade","model":{"type":"minecraft:model","model":"shop:item/blade"}},
+                             {"when":"hilt","model":{"type":"minecraft:model","model":"shop:item/hilt"}}],
+                    "fallback":{"type":"minecraft:model","model":"shop:item/blade"}},
+                  {"type":"minecraft:model","model":"shop:item/gem"}]}}""");
+        Map<String, byte[]> files = new TreeMap<>();
+        put(files, FONT, FONT_JSON);
+        ItemPictures pictures = new ItemPictures();
+        assertEquals(3, pictures.build(files, List.of(root), Logger.getAnonymousLogger()).drawn());
+
+        String blade = pictures.glyph(stick("blade"));
+        assertNotNull(blade);
+        assertEquals(3, blade.length(), "two parts and a step back between them: " + blade);
+        assertEquals(DialogItems.BACK, blade.charAt(1));
+        assertTrue(blade.charAt(0) >= ItemPictures.FIRST && blade.charAt(2) >= ItemPictures.FIRST);
+        assertFalse(blade.charAt(0) == blade.charAt(2));
+        String hilt = pictures.glyph(stick("hilt"));
+        assertFalse(hilt.charAt(0) == blade.charAt(0), "the string picks the first part");
+        assertEquals(blade.charAt(2), hilt.charAt(2), "the gem is the same part on both");
+        assertEquals(blade, pictures.glyph(stick()), "no string: the fallback, still with its gem");
+    }
+
+    @Test
+    void theNewestCopyOfAPackIsReadFirst() throws IOException {
+        Path old = partsPack("Old", "{\"model\":{\"type\":\"minecraft:model\",\"model\":\"shop:item/blade\"}}");
+        Path fresh = partsPack("New", "{\"model\":{\"type\":\"minecraft:model\",\"model\":\"shop:item/gem\"}}");
+        Files.setLastModifiedTime(old.resolve("pack.mcmeta"), java.nio.file.attribute.FileTime.fromMillis(1_000_000L));
+        try (var walk = Files.walk(old)) {
+            for (Path p : (Iterable<Path>) walk::iterator) Files.setLastModifiedTime(p, java.nio.file.attribute.FileTime.fromMillis(1_000_000L));
+        }
+        List<Path> found = ItemPictures.locate(dir.resolve("DialogEngine"), List.of(dir.resolve("Old"), dir.resolve("New")));
+        assertEquals(List.of(fresh, old), found);
     }
 }
