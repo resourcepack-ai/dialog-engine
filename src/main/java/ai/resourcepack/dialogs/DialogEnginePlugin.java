@@ -99,6 +99,14 @@ public final class DialogEnginePlugin extends JavaPlugin implements Listener {
         // Another plugin of ours (RP Engine) does not send its packs again over
         // this one's, which it would otherwise take for a stranger's.
         ai.resourcepack.common.shader.SiblingPacks.register(this, ai.resourcepack.dialogs.core.drawn.DrawnPack::isPack);
+        // Our plugins draw through the same few core shaders, and a client
+        // keeps one copy of each, so one pack carries them all: RP Engine's
+        // takes this one's, and this one takes MC GUI's.
+        ai.resourcepack.common.shader.SiblingPacks.offer(this, engine.drawnPack::ownShaders);
+        ai.resourcepack.common.shader.SiblingPacks.carry(this, (id, plugin) -> engine.drawnPack.carries(plugin));
+        ai.resourcepack.common.shader.SiblingPacks.listen(this, () -> ai.resourcepack.common.scheduler.Tasks.global(this, () -> {
+            if (isEnabled()) engine.drawnPack.siblingsChanged();
+        }));
         // The other plugins' packs are read before every build; once more a
         // while after startup, for a plugin that builds its own as it enables.
         engine.drawnPack.watchLater(20L * 20);

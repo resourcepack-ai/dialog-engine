@@ -269,6 +269,15 @@ public final class Engine implements DialogEngineAPI {
     private void otherPack(Player player, UUID pack, String status) {
         if (!status.equals("ACCEPTED") || pack == null) return;
         if (ai.resourcepack.common.shader.SiblingPacks.fromSibling(plugin, pack)) {
+            // The pack ours waited for (MC GUI's, whose shaders ours carries): ours goes now, above it.
+            if (awaitingOthers.remove(player.getUniqueId())) {
+                drawnPack.send(player);
+                return;
+            }
+            // One that draws ours too (RP Engine's, with this pack's shaders merged in) buries nothing,
+            // and a pack that replaces no shader has nothing to be buried.
+            if (!drawnPack.holdsShaders()) return;
+            if (ai.resourcepack.common.shader.SiblingPacks.carriedBy(plugin, pack).orElse(false)) return;
             // Not sent again now, while theirs is in use: only before our next drawn dialog.
             if (drawnPack.sentTo(player)) buried.add(player.getUniqueId());
             return;

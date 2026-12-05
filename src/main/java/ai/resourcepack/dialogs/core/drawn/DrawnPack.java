@@ -94,6 +94,12 @@ public final class DrawnPack {
     private ShaderWatch shaders;
     /** Whether the pack as built carries another plugin's text shader merged in, so has to land above theirs. */
     private boolean merged;
+    /** The pack's own shaders as last built, before anything was merged in: what a plugin of ours above this one reads. */
+    private volatile Map<String, String> ownShaders = Map.of();
+    /** Whether, at the last build, a plugin of ours above this one said its pack draws this one's shaders too. */
+    private boolean carriedAbove;
+    /** Whether the pack as built replaces any core shader. */
+    private volatile boolean holdsShaders;
     /** Where the last build read the drawings from, for a rebuild when the other plugins' packs change. */
     private File lastRoot;
     /** Whether the last build was asked for the hidden button's shader, for the same rebuild. */
@@ -171,8 +177,32 @@ public final class DrawnPack {
     }
 
     private void rebuild() {
+        String before = sha1;
         build(lastRoot, lastHiddenButtons);
-        sendAll();
+        // Built again and the same pack: nobody is sent it a second time, which is a loading screen for nothing.
+        if (!java.util.Objects.equals(before, sha1)) sendAll();
+    }
+
+    /** The pack's own core shaders and metadata, path to text, as built: empty with no pack. */
+    public Map<String, String> ownShaders() {
+        return ownShaders;
+    }
+
+    /**
+     * Another plugin of ours changed its shaders, or whether it carries ours:
+     * the pack is built again when that changes what goes into it.
+     */
+    public void siblingsChanged() {
+        if (lastRoot == null) return;
+        boolean changed = shaders().scanNow();
+        if (changed || carriedAbove != ai.resourcepack.common.shader.SiblingPacks.carriedAbove(engine.plugin())) rebuild();
+    }
+
+    /** Takes what the pack's own shaders are now, and tells our other plugins when that is not what they last read. */
+    private void ownShaders(Map<String, String> now) {
+        if (now.equals(ownShaders)) return;
+        ownShaders = now;
+        ai.resourcepack.common.shader.SiblingPacks.changed(engine.plugin());
     }
 
     /** Where a live item slot finds the picture of another plugin's item. */
@@ -222,6 +252,29 @@ public final class DrawnPack {
     /** Whether the pack carries another plugin's text shader merged in, so must reach a player after theirs. */
     public boolean merged() {
         return merged && zip != null;
+    }
+
+    /**
+     * Whether this pack leaves {@code plugin}'s drawing: it replaces no shader
+     * at all (a plugin of ours above this one has them), or it is above that
+     * plugin's (MC GUI's) with its shaders merged in.
+     */
+    public boolean carries(String plugin) {
+        return !holdsShaders || shaders().carries(plugin);
+    }
+
+    /** Whether the pack as built replaces any core shader. */
+    public boolean holdsShaders() {
+        return holdsShaders;
+    }
+
+    /** Whether a plugin of ours that sits above this one (RP Engine) is here. */
+    private boolean higherSibling() {
+        int mine = ai.resourcepack.common.shader.SiblingPacks.rank(engine.plugin().getName());
+        for (Plugin other : engine.plugin().getServer().getPluginManager().getPlugins()) {
+            if (other.isEnabled() && ai.resourcepack.common.shader.SiblingPacks.rank(other.getName()) > mine) return true;
+        }
+        return false;
     }
 
     /** Tells a player who has just joined what was merged and what clashes, if they may hear it. */
@@ -327,6 +380,8 @@ public final class DrawnPack {
         if (files.isEmpty()) {
             zip = null;
             sha1 = null;
+            holdsShaders = false;
+            ownShaders(Map.of());
             return;
         }
         JsonObject packObj = new JsonObject();
@@ -352,8 +407,24 @@ public final class DrawnPack {
         // as a HUD plugin's pack (BetterHud's) often does too, and a client
         // keeps one copy. Merged into this pack where it can be, said where not.
         Map<String, byte[]> withMerge = shaders().merge(LABEL, files, MIN_FORMAT).orElse(null);
-        merged = withMerge != null;
-        Map<String, byte[]> zipped = merged ? withMerge : files;
+        // Whether it has to reach a player after another pack: only one it took shaders from.
+        Map<String, byte[]> zipped = withMerge != null ? withMerge : files;
+        // A plugin of ours above this one (RP Engine) reads these and puts them
+        // in its own pack. Once it says it has them all, this pack goes without:
+        // then the two replace nothing in common, and neither is ever sent again
+        // to get above the other. Until it does, only a stage this pack holds
+        // alone comes out (the live head's vertex shader): over RP Engine's pair
+        // it does not compile on 26.3, and the client drops the pack.
+        ownShaders(ai.resourcepack.common.shader.SiblingPacks.shaderFiles(files));
+        carriedAbove = ai.resourcepack.common.shader.SiblingPacks.carriedAbove(engine.plugin());
+        if (carriedAbove) {
+            zipped = ai.resourcepack.common.shader.MergedShaders.withoutCoreShaders(zipped);
+        } else if (higherSibling()) {
+            zipped = ai.resourcepack.common.shader.MergedShaders.withoutLoneStages(zipped);
+        }
+        holdsShaders = ai.resourcepack.common.shader.MergedShaders.hasCoreShaders(zipped);
+        // Whether it has to reach a player after another pack: only one it took shaders from.
+        merged = withMerge != null && holdsShaders && shaders().aboveOthers();
         shaders().check(Map.of(LABEL, ShaderClashes.inFiles(zipped)));
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
