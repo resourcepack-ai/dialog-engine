@@ -222,7 +222,9 @@ public final class Engine implements DialogEngineAPI {
     /**
      * The longest a join waits for another plugin's pack before sending ours
      * anyway: three seconds. Only when ours carries that plugin's text shader
-     * merged in, which only works with ours above theirs. A plugin that sends
+     * merged in, which only works with ours above theirs, or when another
+     * plugin here has been seen sending a pack at join ({@link #joinOrder}).
+     * A plugin that sends
      * with {@code setResourcePack} (BetterHud) takes every pack off the player
      * first, so ours sent after theirs is one loading screen where ours sent
      * first is ours wiped and sent again.
@@ -247,16 +249,43 @@ public final class Engine implements DialogEngineAPI {
     public void sendDrawnPack(Player player) {
         drawnPack.tellOnJoin(player);
         if (!drawnPack.onJoin()) return;
-        if (drawnPack.merged()) {
+        joinedAt.put(player.getUniqueId(), System.currentTimeMillis());
+        if (drawnPack.merged() || joinOrder().waits()) {
             awaitingOthers.add(player.getUniqueId());
             Tasks.onLater(plugin, player, () -> {
                 // The same session: a rejoin inside the wait has a wait of its own.
                 if (plugin.getServer().getPlayer(player.getUniqueId()) == player
-                        && awaitingOthers.remove(player.getUniqueId())) drawnPack.send(player);
+                        && awaitingOthers.remove(player.getUniqueId())) {
+                    if (joinOrder().waited(false)) {
+                        plugin.getLogger().info("No other plugin has sent a resource pack at join for a while,"
+                                + " so the drawn dialog pack is sent at once again.");
+                    }
+                    drawnPack.send(player);
+                }
             }, OTHERS_WAIT_TICKS);
             return;
         }
         drawnPack.send(player);
+    }
+
+    /**
+     * How long after a join another plugin's pack still counts as one sent
+     * at join, which the next join can wait for. A pack sent later (on a
+     * world change, as a menu opens) is not something a join can wait for.
+     */
+    private static final long JOIN_WINDOW_MILLIS = 20_000L;
+
+    /** When each player's join sent, or began waiting to send, the drawn dialog pack. */
+    private final Map<UUID, Long> joinedAt = new ConcurrentHashMap<>();
+    /** Whether joins wait for another plugin's pack first: learned from one arriving after ours. */
+    private ai.resourcepack.common.host.JoinOrder joinOrder;
+
+    private synchronized ai.resourcepack.common.host.JoinOrder joinOrder() {
+        if (joinOrder == null) {
+            joinOrder = new ai.resourcepack.common.host.JoinOrder(
+                    plugin.getDataFolder().toPath().resolve("cache").resolve("waits-for-other-packs.txt"));
+        }
+        return joinOrder;
     }
 
     /**
@@ -270,6 +299,8 @@ public final class Engine implements DialogEngineAPI {
         if (!status.equals("ACCEPTED") || pack == null) return;
         if (ai.resourcepack.common.shader.SiblingPacks.fromSibling(plugin, pack)) {
             // The pack ours waited for (MC GUI's, whose shaders ours carries): ours goes now, above it.
+            // Unless a stranger's pack is expected too: then its arrival, or the end of the wait, sends ours.
+            if (awaitingOthers.contains(player.getUniqueId()) && joinOrder().waits()) return;
             if (awaitingOthers.remove(player.getUniqueId())) {
                 drawnPack.send(player);
                 return;
@@ -284,6 +315,8 @@ public final class Engine implements DialogEngineAPI {
         }
         if (!raisedOver.computeIfAbsent(player.getUniqueId(), k -> ConcurrentHashMap.newKeySet()).add(pack)) return;
         if (awaitingOthers.remove(player.getUniqueId())) {
+            // The pack this join waited for: ours now, above it, for one loading screen.
+            joinOrder().waited(true);
             drawnPack.send(player);
             return;
         }
@@ -292,6 +325,11 @@ public final class Engine implements DialogEngineAPI {
                 if (player.isOnline() && drawnPack.resend(player)) {
                     plugin.getLogger().info("Another plugin sent " + player.getName() + " a resource pack after the drawn"
                             + " dialog pack, so it was sent again, on top of it.");
+                    Long joined = joinedAt.get(player.getUniqueId());
+                    if (joined != null && System.currentTimeMillis() - joined < JOIN_WINDOW_MILLIS && joinOrder().sawLate()) {
+                        plugin.getLogger().info("From the next join on, the drawn dialog pack waits up to three seconds"
+                                + " for that plugin's pack and goes after it, so players get one loading screen, not two.");
+                    }
                 }
             });
         }
@@ -475,6 +513,7 @@ public final class Engine implements DialogEngineAPI {
         drawn.forget(player);
         drawnPack.forget(player);
         awaitingOthers.remove(player.getUniqueId());
+        joinedAt.remove(player.getUniqueId());
         raisedOver.remove(player.getUniqueId());
         buried.remove(player.getUniqueId());
         raising.remove(player.getUniqueId());
