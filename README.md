@@ -25,7 +25,7 @@ dialogs and `AI-GUIDE.md` into `plugins/DialogEngine/`.
 Two things talk to the internet, and both can be turned off in `config.yml`:
 `update-check` asks SpigotMC for the latest version, and `telemetry` sends an
 anonymous count (a random id, the number of players online and the names of
-plugins that depend on Dialog Engine) every 30 seconds. Drawn dialogs are the
+plugins that depend on Dialog Engine) every 30 minutes. Drawn dialogs are the
 third: `/de edit`, and a drawn dialog whose `dialog.yml` was edited by hand,
 send that one dialog to the editor at `edit.url` to be drawn. Plain YAML
 dialogs never leave the server.
