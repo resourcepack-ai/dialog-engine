@@ -10,7 +10,7 @@ softdepend: [PlaceholderAPI]
 commands:
   dialogengine:
     description: List, open, inspect and reload dialogs.
-    usage: /de <list|open|info|edit|pack|reload>
+    usage: /de <list|open|info|edit|pack|item|reload>
     aliases: [de, dialogs]
     # No permission on the command itself. Each subcommand checks its own
     # dialogengine.<name>; see AdminCommand.
@@ -28,6 +28,7 @@ permissions:
       dialogengine.info: true
       dialogengine.edit: true
       dialogengine.pack: true
+      dialogengine.item: true
       dialogengine.reload: true
       dialogengine.pack.notify: true
       dialogengine.samples: true
@@ -50,6 +51,9 @@ permissions:
     default: op
   dialogengine.pack:
     description: /de pack, write the drawn dialogs' resource pack to a file.
+    default: op
+  dialogengine.item:
+    description: /de item, how a drawn dialog's item slot draws the item in your hand, and why it is a question mark when it is.
     default: op
   dialogengine.reload:
     description: /de reload, read every dialog again and see what is wrong.

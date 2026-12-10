@@ -21,7 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * {@code /dialogengine} ({@code /de}): list, open, info, edit, pack, reload.
+ * {@code /dialogengine} ({@code /de}): list, open, info, edit, pack, item, reload.
  *
  * <p>The command itself needs nothing: each subcommand checks its own
  * {@code dialogengine.<subcommand>} (see {@link #permissionFor}), and opening a
@@ -32,7 +32,7 @@ import java.util.Map;
 public final class AdminCommand implements TabExecutor {
 
     /** Every subcommand, in the order help and tab-completion show them. */
-    public static final List<String> SUBCOMMANDS = List.of("list", "open", "info", "edit", "pack", "reload");
+    public static final List<String> SUBCOMMANDS = List.of("list", "open", "info", "edit", "pack", "item", "reload");
 
     /** What running {@code /de <sub>} needs. */
     public static String permissionFor(String sub) {
@@ -99,6 +99,22 @@ public final class AdminCommand implements TabExecutor {
                             + "</white>. Players download it from <white>" + Text.MM.escapeTags(engine.drawnPack.url()) + "</white>.");
                 } catch (java.io.IOException e) {
                     say(sender, "<red>Could not write it: " + Text.MM.escapeTags(String.valueOf(e.getMessage())));
+                }
+            }
+            case "item" -> {
+                if (!(sender instanceof Player player)) {
+                    say(sender, "Hold the item and type it in game: /de item says how a drawn dialog's item slot draws it.");
+                    return true;
+                }
+                // Typed by the player, so on their own region on Folia, which owns their inventory.
+                var e = engine.drawnPack.explainItem(player.getInventory().getItemInMainHand());
+                say(sender, (e.drawn() ? "<green>" : "<yellow>") + Text.MM.escapeTags(e.verdict()));
+                for (String step : e.steps()) {
+                    Platform.send(sender, Text.MM.deserialize("<dark_gray> - </dark_gray><gray>" + Text.MM.escapeTags(step)));
+                }
+                if (!e.drawn() && !e.steps().isEmpty()) {
+                    Platform.send(sender, Text.MM.deserialize(
+                            "<gray>A pack in <white>plugins/DialogEngine/item-packs/</white> is read before every other: put the one your players get there."));
                 }
             }
             case "list" -> {

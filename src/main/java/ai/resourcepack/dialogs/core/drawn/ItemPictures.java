@@ -104,13 +104,19 @@ public final class ItemPictures implements DialogItems.Pictures {
      * swap pointed at another cell of the new sheet: the wrong picture until
      * the next rebuild.
      */
-    private record State(Map<String, String> glyphs, Index index, Map<Facts, String> answers) {
-        State(Map<String, String> glyphs, Index index) {
-            this(glyphs, index, new ConcurrentHashMap<>());
+    private record State(Map<String, String> glyphs, Index index, Map<Facts, String> answers,
+                         List<String> packs, Map<String, String> misses, String idle) {
+        State(Map<String, String> glyphs, Index index, List<String> packs, Map<String, String> misses) {
+            this(glyphs, index, new ConcurrentHashMap<>(), packs, misses, null);
+        }
+
+        /** No index, and why: what {@link #explain} says first. */
+        static State idle(String why) {
+            return new State(Map.of(), Index.EMPTY, new ConcurrentHashMap<>(), List.of(), Map.of(), why);
         }
     }
 
-    private volatile State state = new State(Map.of(), Index.EMPTY);
+    private volatile State state = State.idle("Dialog Engine has not built its pack yet.");
 
     // ------------------------------------------------------------------ asked while filling
 
@@ -170,11 +176,15 @@ public final class ItemPictures implements DialogItems.Pictures {
         Index index = now.index();
         // No pack read: nothing is known about what the client draws, so the "no picture" icon.
         if (index == Index.EMPTY) return null;
+        return glyph(now, index, index.leaves(f, null));
+    }
+
+    private static String glyph(State now, Index index, List<Leaf> leaves) {
         // A composite (a layered tool, RP Engine's item made of parts) is every part drawn over
         // the one before: each part's own character, a step back between them, as the "picked
         // up" light is put under an item. A part with no flat picture is left out.
         StringBuilder out = new StringBuilder();
-        for (Leaf leaf : index.leaves(f)) {
+        for (Leaf leaf : leaves) {
             String one = glyphOfLeaf(now, index, leaf);
             if (one == null) continue;
             if (out.length() > 0) out.append((char) DialogItems.BACK);
@@ -195,6 +205,95 @@ public final class ItemPictures implements DialogItems.Pictures {
         return null;
     }
 
+    // ------------------------------------------------------------------ /de item
+
+    /**
+     * Why a live slot draws a stack as it does: whether it is drawn, one line
+     * saying so, and the steps that led there (each pack read, the definition
+     * and where it came from, every branch taken, each model and why it has
+     * no picture). For {@code /de item}, so that "my item shows as a question
+     * mark" can be answered on the server rather than over three rounds of
+     * questions.
+     */
+    public record Explanation(boolean drawn, String verdict, List<String> steps) {
+    }
+
+    /** {@link Explanation} for a stack; {@code null} or air is "nothing held". */
+    public Explanation explain(ItemStack stack) {
+        if (stack == null || stack.getType().isAir()) return new Explanation(false, "You are not holding anything.", List.of());
+        return explain(facts(stack));
+    }
+
+    Explanation explain(Facts f) {
+        State now = state;
+        List<String> steps = new ArrayList<>();
+        steps.add("Item: " + f.material() + (f.model() != null ? ", item_model " + f.model() : "") + ", custom model data " + describe(f));
+        boolean own = (f.model() != null && !id(f.model()).equals(id(f.material())))
+                || !f.floats().isEmpty() || !f.flags().isEmpty() || !f.strings().isEmpty();
+        if (!own) {
+            return new Explanation(true, "A plain item: a slot draws the game's own icon for it.", steps);
+        }
+        if (!f.strings().isEmpty()) {
+            steps.add("If its first string names an item of the drawing's own Studio pack, that picture is used before anything below.");
+        }
+        Index index = now.index();
+        if (index == Index.EMPTY) {
+            return new Explanation(false, "Question mark: " + (now.idle() != null ? now.idle() : "no resource pack was read."), steps);
+        }
+        steps.add("Packs read (" + now.packs().size() + "; the first to have a file wins): " + String.join(", ", now.packs()));
+        String definition = path(id(f.model() != null ? f.model() : f.material()), "items");
+        if (!index.has(definition)) {
+            String legacy = path(id(f.material()).replace(":", ":item/"), "models");
+            if (index.json(legacy) != null && index.json(legacy).has("overrides")) {
+                steps.add(index.source(legacy) + " gives it its look with \"overrides\" in " + legacy
+                        + ", which Minecraft 1.21.4 and newer no longer read: the pack needs an item definition in "
+                        + definition + " (an overlay for new clients is enough).");
+            }
+            return new Explanation(false, "Question mark: no pack read has " + definition
+                    + ", so where this item's picture comes from is a pack Dialog Engine cannot see.", steps);
+        }
+        List<String> others = index.alsoIn(definition);
+        steps.add(definition + " from " + index.source(definition)
+                + (others.isEmpty() ? "" : " (also in " + String.join(", ", others) + ", not read)"));
+        List<String> trace = new ArrayList<>();
+        List<Leaf> leaves = index.leaves(f, trace);
+        for (String t : trace) steps.add("  " + t);
+        if (leaves.isEmpty()) {
+            return new Explanation(false, "Question mark: in an inventory, the definition comes to no model with a picture.", steps);
+        }
+        int missing = 0;
+        String firstMiss = null;
+        for (Leaf leaf : leaves) {
+            String status;
+            if (now.glyphs().containsKey(leaf.key())) {
+                status = "drawn";
+            } else if (glyphOfLeaf(now, index, leaf) != null) {
+                status = "the game's own icon";
+            } else {
+                status = now.misses().getOrDefault(leaf.key(), "no picture");
+                missing++;
+                if (firstMiss == null) firstMiss = status;
+            }
+            steps.add("Model " + id(leaf.model()) + (leaf.tints().isEmpty() ? "" : " (tinted)") + ": " + status);
+        }
+        if (glyph(now, index, leaves) == null) {
+            return new Explanation(false, "Question mark: " + firstMiss + ".", steps);
+        }
+        if (missing > 0) {
+            return new Explanation(true, "Drawn, but " + missing + " of its " + leaves.size() + " parts have no picture.", steps);
+        }
+        return new Explanation(true, leaves.size() > 1 ? "Drawn, its " + leaves.size() + " parts stacked." : "Drawn.", steps);
+    }
+
+    private static String describe(Facts f) {
+        if (f.floats().isEmpty() && f.flags().isEmpty() && f.strings().isEmpty()) return "none";
+        List<String> parts = new ArrayList<>();
+        if (!f.floats().isEmpty()) parts.add("floats " + f.floats());
+        if (!f.flags().isEmpty()) parts.add("flags " + f.flags());
+        if (!f.strings().isEmpty()) parts.add("strings " + f.strings());
+        return String.join(", ", parts);
+    }
+
     // ------------------------------------------------------------------ the build
 
     /** What a build adds to the drawn pack, and how many pictures it drew of how many found. */
@@ -207,10 +306,20 @@ public final class ItemPictures implements DialogItems.Pictures {
      * {@code files} has no icon font: no drawing shows a player's items.
      */
     Built build(Map<String, byte[]> files, List<Path> packs, java.util.logging.Logger log) {
+        return build(files, packs, log, Path::toString);
+    }
+
+    /** {@link #build}, naming each pack as {@code label} says in what it logs and explains. */
+    Built build(Map<String, byte[]> files, List<Path> packs, java.util.logging.Logger log, java.util.function.Function<Path, String> label) {
         List<String> fonts = new ArrayList<>();
         for (String name : files.keySet()) if (ICON_FONT.matcher(name).matches()) fonts.add(name);
-        if (fonts.isEmpty() || packs.isEmpty()) {
-            state = new State(Map.of(), Index.EMPTY);
+        if (fonts.isEmpty()) {
+            state = State.idle("no drawn dialog on this server shows a player's items, so no pack is read for them.");
+            return new Built(Map.of(), 0, 0, List.of());
+        }
+        if (packs.isEmpty()) {
+            state = State.idle("Dialog Engine found no resource pack to read: none in item-packs/, none from server.properties,"
+                    + " none in another plugin's folder.");
             return new Built(Map.of(), 0, 0, List.of());
         }
         List<Pack> read = new ArrayList<>();
@@ -220,25 +329,33 @@ public final class ItemPictures implements DialogItems.Pictures {
                 try {
                     Pack pack = Pack.open(p);
                     if (pack != null) {
+                        pack.label = label.apply(p);
                         read.add(pack);
-                        names.add(p.toString());
+                        names.add(pack.label);
                     }
                 } catch (IOException | RuntimeException e) {
-                    log.warning("Could not read the resource pack " + p + " for item pictures: " + e.getMessage());
+                    log.warning("Could not read the resource pack " + label.apply(p) + " for item pictures: " + e.getMessage());
                 }
             }
             Index idx = new Index(read);
             Map<String, BufferedImage> pictures = new TreeMap<>();
+            Map<String, String> misses = new HashMap<>();
             Set<String> seen = new TreeSet<>();
+            String[] why = new String[1];
             for (Leaf leaf : idx.everyLeaf()) {
                 if (!seen.add(leaf.key())) continue;
-                BufferedImage img = idx.draw(leaf);
+                why[0] = null;
+                BufferedImage img = idx.draw(leaf, why);
                 if (img != null) pictures.put(leaf.key(), img);
+                else misses.put(leaf.key(), why[0] != null ? why[0] : "no picture");
             }
             Map<String, String> glyphsNow = new HashMap<>();
             List<BufferedImage> cells = new ArrayList<>();
             for (Map.Entry<String, BufferedImage> e : pictures.entrySet()) {
-                if (FIRST + cells.size() > LAST) break;
+                if (FIRST + cells.size() > LAST) {
+                    misses.put(e.getKey(), "drawn, but there was no room left for it (more than " + (LAST - FIRST + 1) + " pictures)");
+                    continue;
+                }
                 glyphsNow.put(e.getKey(), String.valueOf((char) (FIRST + cells.size())));
                 cells.add(e.getValue());
             }
@@ -252,7 +369,7 @@ public final class ItemPictures implements DialogItems.Pictures {
                 }
                 files.putAll(added);
             }
-            state = new State(Map.copyOf(glyphsNow), idx.withoutPacks());
+            state = new State(Map.copyOf(glyphsNow), idx.withoutPacks(), List.copyOf(names), Map.copyOf(misses));
             return new Built(added, cells.size(), pictures.size(), names);
         } finally {
             for (Pack p : read) p.close();
@@ -346,6 +463,17 @@ public final class ItemPictures implements DialogItems.Pictures {
      * the likeliest to be what the players have.
      */
     static List<Path> locate(Path ownFolder, Collection<Path> otherFolders) {
+        return locate(ownFolder, null, otherFolders);
+    }
+
+    /**
+     * {@link #locate(Path, Collection)}, with the pack {@code server.properties}
+     * sends ({@link ServerPack}'s copy, null for none) after {@code item-packs/}
+     * and before every other plugin's: it is the one pack every player is
+     * certainly sent, and what the owner put in {@code item-packs/} is a choice
+     * they made on purpose.
+     */
+    static List<Path> locate(Path ownFolder, Path serverPack, Collection<Path> otherFolders) {
         List<Path> out = new ArrayList<>();
         List<Path> others = new ArrayList<>();
         Path extra = ownFolder.resolve("item-packs");
@@ -358,6 +486,7 @@ public final class ItemPictures implements DialogItems.Pictures {
                 // Nothing there to read.
             }
         }
+        if (serverPack != null && isPack(serverPack)) out.add(serverPack);
         for (Path folder : otherFolders) {
             if (!Files.isDirectory(folder)) continue;
             int[] budget = {ENTRY_BUDGET};
@@ -441,7 +570,7 @@ public final class ItemPictures implements DialogItems.Pictures {
         return out.toString();
     }
 
-    private static boolean isPack(Path p) {
+    static boolean isPack(Path p) {
         if (Files.isDirectory(p)) return Files.isRegularFile(p.resolve("pack.mcmeta"));
         if (!Files.isRegularFile(p) || !p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip")) return false;
         try (ZipFile zip = new ZipFile(p.toFile())) {
@@ -460,6 +589,8 @@ public final class ItemPictures implements DialogItems.Pictures {
      */
     static final class Pack implements AutoCloseable {
         final Map<String, String> json = new HashMap<>();
+        /** What the pack is called in a log line and in {@code /de item}. */
+        String label = "a pack";
         /** Texture path to where its bytes are: the entry's name in the zip, or the file. */
         final Map<String, String> textures = new HashMap<>();
         private final ZipFile zip;
@@ -623,15 +754,25 @@ public final class ItemPictures implements DialogItems.Pictures {
         static final Index EMPTY = new Index(List.of());
 
         private final Map<String, JsonObject> json = new HashMap<>();
+        /** Each file's pack (the first to have it), by label. */
+        private final Map<String, String> from = new HashMap<>();
+        /** For an item definition more than one pack has: the packs after the first, which are not read. */
+        private final Map<String, List<String>> shadowed = new HashMap<>();
         private final List<Pack> packs;
 
         Index(List<Pack> packs) {
             this.packs = packs;
             for (Pack p : packs) {
                 for (Map.Entry<String, String> e : p.json.entrySet()) {
-                    if (json.containsKey(e.getKey())) continue;
+                    if (json.containsKey(e.getKey())) {
+                        if (e.getKey().contains("/items/")) shadowed.computeIfAbsent(e.getKey(), k -> new ArrayList<>()).add(p.label);
+                        continue;
+                    }
                     try {
-                        if (JsonParser.parseString(e.getValue()) instanceof JsonObject o) json.put(e.getKey(), o);
+                        if (JsonParser.parseString(e.getValue()) instanceof JsonObject o) {
+                            json.put(e.getKey(), o);
+                            from.put(e.getKey(), p.label);
+                        }
                     } catch (RuntimeException ignored) {
                         // A file the client cannot read draws nothing either.
                     }
@@ -639,36 +780,61 @@ public final class ItemPictures implements DialogItems.Pictures {
             }
         }
 
-        private Index(Map<String, JsonObject> json) {
+        private Index(Index whole) {
             this.packs = List.of();
-            this.json.putAll(json);
+            this.json.putAll(whole.json);
+            this.from.putAll(whole.from);
+            this.shadowed.putAll(whole.shadowed);
         }
 
         /** The same, for asking after the packs are closed: no textures. */
         Index withoutPacks() {
-            return new Index(json);
+            return new Index(this);
         }
 
         boolean hasModel(String model) {
             return json.containsKey(path(model, "models"));
         }
 
+        boolean has(String path) {
+            return json.containsKey(path);
+        }
+
+        JsonObject json(String path) {
+            return json.get(path);
+        }
+
+        /** The pack a file was read from. */
+        String source(String path) {
+            return from.getOrDefault(path, "a pack");
+        }
+
+        /** The other packs that also have an item definition, after the one read. */
+        List<String> alsoIn(String path) {
+            return shadowed.getOrDefault(path, List.of());
+        }
+
         /**
          * The models a client draws for these facts in a GUI, bottom first:
          * one, or a composite's every part; empty when nothing is known.
+         * {@code trace}, when not null, is told each branch taken.
          */
-        List<Leaf> leaves(Facts f) {
+        List<Leaf> leaves(Facts f, List<String> trace) {
             String definition = id(f.model() != null ? f.model() : f.material());
             JsonObject def = json.get(path(definition, "items"));
             // No pack here defines it: whatever draws it is a pack this server does not hold (or
             // none, and its model data changes nothing), so nothing can be said. The question mark.
             if (def == null) return List.of();
             List<Leaf> out = new ArrayList<>();
-            evaluate(def.get("model"), f, 0, out);
+            evaluate(def.get("model"), f, 0, out, trace);
             return out;
         }
 
-        private void evaluate(JsonElement e, Facts f, int depth, List<Leaf> out) {
+        private static void say(List<String> trace, int depth, String line) {
+            if (trace != null) trace.add("  ".repeat(depth) + line);
+        }
+
+        private void evaluate(JsonElement e, Facts f, int depth, List<Leaf> out, List<String> trace) {
             if (!(e instanceof JsonObject node) || depth > 32) return;
             String type = id(str(node, "type"));
             switch (type) {
@@ -680,25 +846,33 @@ public final class ItemPictures implements DialogItems.Pictures {
                 case "minecraft:composite": {
                     // Every part, each drawn over the ones before it, as the game draws them.
                     if (node.get("models") instanceof JsonArray parts) {
-                        for (JsonElement part : parts) evaluate(part, f, depth + 1, out);
+                        say(trace, depth, "composite of " + parts.size() + " parts, each drawn over the one before");
+                        for (JsonElement part : parts) evaluate(part, f, depth + 1, out, trace);
                     }
                     return;
                 }
                 case "minecraft:condition": {
                     boolean value = false;
-                    if ("minecraft:custom_model_data".equals(id(str(node, "property")))) {
+                    String property = id(str(node, "property"));
+                    if ("minecraft:custom_model_data".equals(property)) {
                         int i = integer(node, "index", 0);
                         value = i < f.flags().size() && Boolean.TRUE.equals(f.flags().get(i));
+                        say(trace, depth, "condition on custom model data flag " + i + " ("
+                                + (i < f.flags().size() ? f.flags().get(i) : "not set") + "): " + (value ? "on_true" : "on_false"));
+                    } else {
+                        say(trace, depth, "condition on " + property + ": on_false, as an item resting in an inventory");
                     }
-                    evaluate(node.get(value ? "on_true" : "on_false"), f, depth + 1, out);
+                    evaluate(node.get(value ? "on_true" : "on_false"), f, depth + 1, out, trace);
                     return;
                 }
                 case "minecraft:select": {
                     String property = id(str(node, "property"));
                     String value = null;
+                    String what = property;
                     if ("minecraft:custom_model_data".equals(property)) {
                         int i = integer(node, "index", 0);
                         value = i < f.strings().size() ? f.strings().get(i) : null;
+                        what = "custom model data string " + i;
                     } else if ("minecraft:display_context".equals(property)) {
                         value = "gui";
                     } else if ("minecraft:charge_type".equals(property)) {
@@ -707,19 +881,24 @@ public final class ItemPictures implements DialogItems.Pictures {
                     if (value != null && node.get("cases") instanceof JsonArray cases) {
                         for (JsonElement c : cases) {
                             if (c instanceof JsonObject kase && matches(kase.get("when"), value)) {
-                                evaluate(kase.get("model"), f, depth + 1, out);
+                                say(trace, depth, "select on " + what + " (\"" + value + "\"): its case");
+                                evaluate(kase.get("model"), f, depth + 1, out, trace);
                                 return;
                             }
                         }
                     }
-                    evaluate(node.get("fallback"), f, depth + 1, out);
+                    say(trace, depth, "select on " + what + " (" + (value == null ? "no value" : "\"" + value + "\", no case for it") + "): fallback");
+                    evaluate(node.get("fallback"), f, depth + 1, out, trace);
                     return;
                 }
                 case "minecraft:range_dispatch": {
                     float value = 0;
-                    if ("minecraft:custom_model_data".equals(id(str(node, "property")))) {
+                    String property = id(str(node, "property"));
+                    String what = property;
+                    if ("minecraft:custom_model_data".equals(property)) {
                         int i = integer(node, "index", 0);
                         value = i < f.floats().size() && f.floats().get(i) != null ? f.floats().get(i) : 0;
+                        what = "custom model data float " + i;
                     }
                     float scale = node.get("scale") instanceof JsonElement s && s.isJsonPrimitive() ? s.getAsFloat() : 1;
                     value *= scale;
@@ -735,11 +914,14 @@ public final class ItemPictures implements DialogItems.Pictures {
                             }
                         }
                     }
-                    evaluate(best != null ? best : node.get("fallback"), f, depth + 1, out);
+                    say(trace, depth, "range_dispatch on " + what + " (" + value + "): "
+                            + (best != null ? "the entry at " + bestAt : "fallback, below every threshold"));
+                    evaluate(best != null ? best : node.get("fallback"), f, depth + 1, out, trace);
                     return;
                 }
                 default:
                     // special (a chest, a shield), empty, a bundle's selected item: no flat picture.
+                    say(trace, depth, type + ": nothing flat to draw");
                     return;
             }
         }
@@ -853,6 +1035,11 @@ public final class ItemPictures implements DialogItems.Pictures {
 
         /** The model's picture at 16 by 16, or null when it is not a flat item or its textures are not here. */
         BufferedImage draw(Leaf leaf) {
+            return draw(leaf, new String[1]);
+        }
+
+        /** {@link #draw(Leaf)}, saying in {@code why[0]} why there is no picture when there is none. */
+        BufferedImage draw(Leaf leaf, String[] why) {
             Map<String, String> textures = new HashMap<>();
             String model = id(leaf.model());
             boolean flat = false;
@@ -865,9 +1052,16 @@ public final class ItemPictures implements DialogItems.Pictures {
                 if (m == null) {
                     // A model of the game's own that no pack has: an item's is a picture.
                     flat = model.startsWith("minecraft:item/");
+                    if (!flat) {
+                        why[0] = depth == 0 ? "no pack read has the model " + model
+                                : "a 3D model (it comes from " + model + "); only flat item models have a picture in a slot";
+                    }
                     break;
                 }
-                if (m.has("elements")) return null;
+                if (m.has("elements")) {
+                    why[0] = "a 3D model (" + (depth == 0 ? "it has" : model + " has") + " elements); only flat item models have a picture in a slot";
+                    return null;
+                }
                 if (m.get("textures") instanceof JsonObject t) {
                     for (Map.Entry<String, JsonElement> e : t.entrySet()) {
                         if (e.getValue().isJsonPrimitive()) textures.putIfAbsent(e.getKey(), e.getValue().getAsString());
@@ -880,14 +1074,20 @@ public final class ItemPictures implements DialogItems.Pictures {
                 }
                 model = id(parent);
             }
-            if (!flat) return null;
+            if (!flat) {
+                if (why[0] == null) why[0] = "its chain of parents is more than 16 models long";
+                return null;
+            }
             List<int[]> layers = new ArrayList<>();
             List<int[]> sizes = new ArrayList<>();
             for (int i = 0; i < 5; i++) {
                 String ref = resolve(textures, "layer" + i);
                 if (ref == null) break;
                 BufferedImage img = texture(ref);
-                if (img == null) return null;
+                if (img == null) {
+                    why[0] = "its texture " + id(ref) + " (layer" + i + ") is in no pack read, or is not a picture";
+                    return null;
+                }
                 int w = img.getWidth();
                 int h = img.getHeight();
                 // An animation's strip of frames: the first.
@@ -898,7 +1098,10 @@ public final class ItemPictures implements DialogItems.Pictures {
                 layers.add(px);
                 sizes.add(new int[] {w, h});
             }
-            if (layers.isEmpty()) return null;
+            if (layers.isEmpty()) {
+                why[0] = "it has no layer0 texture";
+                return null;
+            }
             int w = 0;
             int h = 0;
             for (int[] s : sizes) {

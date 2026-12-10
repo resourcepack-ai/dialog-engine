@@ -108,6 +108,8 @@ public final class DrawnPack {
     private final ItemPictures pictures = new ItemPictures();
     /** What the packs read for them were when last built, so a change to one builds again. */
     private String picturesFingerprint = "";
+    /** Whether this start has asked for the server.properties pack yet. See {@link ServerPack}. */
+    private boolean serverPackFetched;
 
     public DrawnPack(Engine engine) {
         this.engine = engine;
@@ -159,20 +161,76 @@ public final class DrawnPack {
                 return;
             }
             // A plugin that writes its pack after enabling (ItemsAdder's zip) changes the pictures too.
-            // Finding the packs walks every plugin's folder (up to 20,000 entries each), so it is
-            // done off the global thread, which on a big server it would hold for a second or more.
-            if (!itemPicturesOn()) return;
-            Path own = engine.plugin().getDataFolder().toPath();
-            List<Path> others = otherFolders();
-            String before = picturesFingerprint;
-            Tasks.async(engine.plugin(), () -> {
-                String now = ItemPictures.fingerprint(ItemPictures.locate(own, others));
-                if (!now.equals(before) && engine.plugin().isEnabled()) {
-                    Tasks.global(engine.plugin(), () -> {
-                        if (lastRoot != null && before.equals(picturesFingerprint)) rebuild();
-                    });
+            rebuildIfPacksChanged();
+        });
+    }
+
+    /**
+     * Builds again when the packs item pictures are read from are not what the
+     * last build read. Finding them walks every plugin's folder (up to 20,000
+     * entries each), so it is done off the global thread, which on a big
+     * server it would hold for a second or more. Global thread.
+     */
+    private void rebuildIfPacksChanged() {
+        if (lastRoot == null || !itemPicturesOn()) return;
+        Path own = engine.plugin().getDataFolder().toPath();
+        Path server = serverPack();
+        List<Path> others = otherFolders();
+        String before = picturesFingerprint;
+        Tasks.async(engine.plugin(), () -> {
+            String now = ItemPictures.fingerprint(ItemPictures.locate(own, server, others));
+            if (!now.equals(before) && engine.plugin().isEnabled()) {
+                Tasks.global(engine.plugin(), () -> {
+                    if (lastRoot != null && before.equals(picturesFingerprint)) rebuild();
+                });
+            }
+        });
+    }
+
+    /** Whether the server.properties pack is read for item pictures. */
+    private boolean serverPackOn() {
+        return cfg().getBoolean("item-pictures-server-pack", true);
+    }
+
+    /** Where the copy of the server.properties pack is, when it is read at all. */
+    private Path serverPack() {
+        return serverPackOn() ? ServerPack.file(engine.plugin().getDataFolder().toPath()) : null;
+    }
+
+    /**
+     * Downloads the pack server.properties sends, once a start, off the
+     * server's threads, and builds again if that changed what the pictures
+     * are read from. See {@link ServerPack}.
+     */
+    private void fetchServerPack() {
+        if (serverPackFetched || !serverPackOn()) return;
+        serverPackFetched = true;
+        String url;
+        String sha1;
+        try {
+            url = engine.plugin().getServer().getResourcePack();
+            sha1 = engine.plugin().getServer().getResourcePackHash();
+        } catch (RuntimeException | LinkageError e) {
+            return;
+        }
+        Path own = engine.plugin().getDataFolder().toPath();
+        String agent = "DialogEngine/" + engine.plugin().getDescription().getVersion();
+        java.util.logging.Logger log = engine.plugin().getLogger();
+        Tasks.async(engine.plugin(), () -> {
+            ServerPack.Result result = ServerPack.fetch(url, sha1, own, agent);
+            switch (result.outcome()) {
+                case DOWNLOADED -> log.info("Downloaded the pack server.properties sends, to draw its items in item slots."
+                        + (result.message() != null ? " Note: " + result.message() + "." : ""));
+                case FAILED -> log.warning("Could not download the pack server.properties sends, to draw its items in item slots: "
+                        + result.message() + ". Put the zip in " + engine.plugin().getDataFolder().getName() + "/item-packs/ instead.");
+                default -> {
+                    // Nothing new to say.
                 }
-            });
+            }
+            if ((result.outcome() == ServerPack.Outcome.DOWNLOADED || result.outcome() == ServerPack.Outcome.REMOVED)
+                    && engine.plugin().isEnabled()) {
+                Tasks.global(engine.plugin(), this::rebuildIfPacksChanged);
+            }
         });
     }
 
@@ -214,9 +272,40 @@ public final class DrawnPack {
         return cfg().getBoolean("item-pictures", true);
     }
 
-    /** Every resource pack on the server to read items from: {@code item-packs/}, then every other plugin's folder. */
+    /**
+     * Every resource pack on the server to read items from: {@code item-packs/},
+     * the server.properties pack, then every other plugin's folder.
+     */
     private List<Path> itemPacks() {
-        return ItemPictures.locate(engine.plugin().getDataFolder().toPath(), otherFolders());
+        return ItemPictures.locate(engine.plugin().getDataFolder().toPath(), serverPack(), otherFolders());
+    }
+
+    /** A pack as the console and {@code /de item} name it: the server.properties copy, or where it is under plugins/. */
+    private String label(Path pack) {
+        Path server = serverPack();
+        if (server != null && pack.equals(server)) return "the server.properties pack";
+        Path plugins = engine.plugin().getDataFolder().toPath().getParent();
+        try {
+            if (plugins != null && pack.startsWith(plugins)) return plugins.relativize(pack).toString().replace('\\', '/');
+        } catch (RuntimeException ignored) {
+            // Somewhere else: its whole path.
+        }
+        return pack.toString();
+    }
+
+    /** Up to five packs by name, and how many more: a console line, not a listing. */
+    private static String few(List<String> packs) {
+        if (packs.size() <= 5) return String.join(", ", packs);
+        return String.join(", ", packs.subList(0, 5)) + " and " + (packs.size() - 5) + " more";
+    }
+
+    /** Why a live item slot draws this stack as it does: {@code /de item}. */
+    public ItemPictures.Explanation explainItem(org.bukkit.inventory.ItemStack stack) {
+        ItemPictures.Explanation e = pictures.explain(stack);
+        // Off, a build leaves the pictures empty: say so, rather than what an empty index would.
+        if (itemPicturesOn() || e.drawn() || e.steps().isEmpty()) return e;
+        return new ItemPictures.Explanation(false,
+                "Question mark: pack.item-pictures is false in config.yml, so other plugins' items are not drawn.", e.steps().subList(0, 1));
     }
 
     /** Every other plugin's data folder. */
@@ -235,20 +324,25 @@ public final class DrawnPack {
             picturesFingerprint = "";
             return;
         }
+        // The server.properties pack, once a start: its copy from an earlier start is read now,
+        // and a new one builds again when it lands.
+        fetchServerPack();
         List<Path> packs = itemPacks();
         picturesFingerprint = ItemPictures.fingerprint(packs);
         try {
-            ItemPictures.Built built = pictures.build(files, packs, engine.plugin().getLogger());
+            ItemPictures.Built built = pictures.build(files, packs, engine.plugin().getLogger(), this::label);
             if (built.found() > 0) {
                 engine.plugin().getLogger().info("Drawn dialogs show " + built.drawn() + " items from other packs in item slots"
                         + (built.drawn() < built.found() ? " (" + (built.found() - built.drawn()) + " more did not fit)" : "")
-                        + ", read from " + built.packs().size() + " pack" + (built.packs().size() == 1 ? "" : "s") + ".");
+                        + ", read from " + built.packs().size() + " pack" + (built.packs().size() == 1 ? "" : "s")
+                        + ": " + few(built.packs()) + ". /de item, holding an item, says how it is drawn.");
             } else {
                 // Said, because the result is otherwise only a question mark in a slot.
                 engine.plugin().getLogger().info("Drawn dialogs found no custom item pictures to show in item slots ("
-                        + (built.packs().isEmpty() ? "no resource pack in other plugins' folders"
-                                : "read " + built.packs().size() + " pack" + (built.packs().size() == 1 ? "" : "s") + ", none with a flat item")
-                        + "). Put the pack your players get in " + engine.plugin().getDataFolder().getName() + "/item-packs/ to show its items.");
+                        + (built.packs().isEmpty() ? "no resource pack in item-packs/, from server.properties or in other plugins' folders"
+                                : "read " + few(built.packs()) + ", none with a flat item")
+                        + "). Put the pack your players get in " + engine.plugin().getDataFolder().getName()
+                        + "/item-packs/ to show its items; /de item, holding one, says why it is a question mark.");
             }
         } catch (RuntimeException | LinkageError e) {
             engine.plugin().getLogger().warning("Could not draw other plugins' items for drawn dialogs: " + e);

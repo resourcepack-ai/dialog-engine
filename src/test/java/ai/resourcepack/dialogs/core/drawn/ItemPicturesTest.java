@@ -257,4 +257,103 @@ class ItemPicturesTest {
         List<Path> found = ItemPictures.locate(dir.resolve("DialogEngine"), List.of(dir.resolve("Old"), dir.resolve("New")));
         assertEquals(List.of(fresh, old), found);
     }
+
+    @Test
+    void theServerPropertiesPackComesAfterItemPacksAndBeforeOtherPlugins() throws IOException {
+        Path other = pack();
+        Path own = dir.resolve("DialogEngine");
+        Path chosen = partsPack("DialogEngine/item-packs", "{\"model\":{\"type\":\"minecraft:model\",\"model\":\"shop:item/gem\"}}");
+        Path server = ServerPack.file(own);
+        Files.createDirectories(server.getParent());
+        Files.copy(other, server);
+        assertEquals(List.of(chosen, server, other), ItemPictures.locate(own, server, List.of(dir.resolve("Nexo"))));
+        // Not downloaded (or switched off): nothing in its place.
+        assertEquals(List.of(chosen, other), ItemPictures.locate(own, null, List.of(dir.resolve("Nexo"))));
+    }
+
+    // ------------------------------------------------------------------ /de item
+
+    private ItemPictures built(Path... packs) {
+        Map<String, byte[]> files = new TreeMap<>();
+        put(files, FONT, FONT_JSON);
+        ItemPictures pictures = new ItemPictures();
+        pictures.build(files, List.of(packs), Logger.getAnonymousLogger(), p -> p.getFileName().toString());
+        return pictures;
+    }
+
+    private static String all(ItemPictures.Explanation e) {
+        return e.verdict() + "\n" + String.join("\n", e.steps());
+    }
+
+    @Test
+    void explainsADrawnItemAndTheBranchThatPickedIt() throws IOException {
+        ItemPictures.Explanation e = built(pack()).explain(paper(1001));
+        assertTrue(e.drawn(), all(e));
+        assertEquals("Drawn.", e.verdict());
+        String text = all(e);
+        assertTrue(text.contains("assets/minecraft/items/paper.json from pack.zip"), text);
+        assertTrue(text.contains("range_dispatch on custom model data float 0 (1001.0): the entry at 1001.0"), text);
+        assertTrue(text.contains("Model shop:item/tool: drawn"), text);
+    }
+
+    @Test
+    void explainsWhyA3DModelIsAQuestionMark() throws IOException {
+        ItemPictures.Explanation e = built(pack()).explain(paper(1002));
+        assertFalse(e.drawn());
+        assertTrue(e.verdict().startsWith("Question mark: a 3D model"), all(e));
+    }
+
+    @Test
+    void explainsAnItemNoPackDefines() throws IOException {
+        ItemPictures.Explanation e = built(pack()).explain(
+                new ItemPictures.Facts("minecraft:diamond_sword", null, List.of(7f), List.of(), List.of()));
+        assertFalse(e.drawn());
+        assertTrue(e.verdict().contains("no pack read has assets/minecraft/items/diamond_sword.json"), all(e));
+    }
+
+    @Test
+    void pointsAtOverridesThatNewClientsNoLongerRead() throws IOException {
+        Path root = dir.resolve("Legacy").resolve("pack");
+        Files.createDirectories(root.resolve("assets/minecraft/models/item"));
+        Files.writeString(root.resolve("pack.mcmeta"), "{\"pack\":{\"pack_format\":34,\"description\":\"\"}}");
+        Files.writeString(root.resolve("assets/minecraft/models/item/diamond_sword.json"), """
+                {"parent":"item/handheld","textures":{"layer0":"item/diamond_sword"},
+                 "overrides":[{"predicate":{"custom_model_data":7},"model":"item/ruby_sword"}]}""");
+        ItemPictures.Explanation e = built(root).explain(
+                new ItemPictures.Facts("minecraft:diamond_sword", null, List.of(7f), List.of(), List.of()));
+        assertFalse(e.drawn());
+        assertTrue(all(e).contains("\"overrides\""), all(e));
+        assertTrue(all(e).contains("1.21.4"), all(e));
+    }
+
+    @Test
+    void explainsAPlainItemAndAnIdleIndex() throws IOException {
+        ItemPictures pictures = new ItemPictures();
+        ItemPictures.Explanation plain = pictures.explain(new ItemPictures.Facts("minecraft:stone", null, List.of(), List.of(), List.of()));
+        assertTrue(plain.drawn());
+        // No drawing with item slots: nothing is read, and it says so.
+        pictures.build(new TreeMap<>(), List.of(pack()), Logger.getAnonymousLogger());
+        ItemPictures.Explanation idle = pictures.explain(paper(1001));
+        assertFalse(idle.drawn());
+        assertTrue(idle.verdict().contains("no drawn dialog"), all(idle));
+        // An icon font, but no pack anywhere.
+        Map<String, byte[]> files = new TreeMap<>();
+        put(files, FONT, FONT_JSON);
+        pictures.build(files, List.of(), Logger.getAnonymousLogger());
+        assertTrue(pictures.explain(paper(1001)).verdict().contains("found no resource pack"));
+    }
+
+    @Test
+    void explainsACompositeWithAPartMissingItsTexture() throws IOException {
+        Path root = partsPack("Parts", """
+                {"model":{"type":"minecraft:composite","models":[
+                  {"type":"minecraft:model","model":"shop:item/blade"},
+                  {"type":"minecraft:model","model":"shop:item/gone"}]}}""");
+        Files.writeString(root.resolve("assets/shop/models/item/gone.json"),
+                "{\"parent\":\"item/generated\",\"textures\":{\"layer0\":\"shop:item/gone\"}}");
+        ItemPictures.Explanation e = built(root).explain(stick("any"));
+        assertTrue(e.drawn(), all(e));
+        assertTrue(e.verdict().startsWith("Drawn, but 1 of its 2 parts"), all(e));
+        assertTrue(all(e).contains("Model shop:item/gone: its texture shop:item/gone (layer0) is in no pack read"), all(e));
+    }
 }
