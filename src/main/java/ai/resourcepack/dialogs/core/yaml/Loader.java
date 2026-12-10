@@ -62,7 +62,7 @@ public final class Loader {
                 try {
                     yaml.load(file);
                 } catch (Exception e) {
-                    problems.add(root.getName() + "/" + root.toPath().relativize(file.toPath()) + ": " + firstLine(e.getMessage()));
+                    problems.add(root.getName() + "/" + root.toPath().relativize(file.toPath()) + ": " + yamlProblem(e.getMessage()));
                     continue;
                 }
                 String where = root.toPath().relativize(file.toPath()).toString().replace('\\', '/');
@@ -537,9 +537,28 @@ public final class Loader {
         return yaml;
     }
 
-    private static String firstLine(String s) {
-        if (s == null) return "unreadable";
-        int nl = s.indexOf('\n');
-        return nl < 0 ? s : s.substring(0, nl);
+    private static final java.util.regex.Pattern YAML_WHERE = java.util.regex.Pattern.compile("line (\\d+), column (\\d+)");
+
+    /**
+     * What is wrong with a file the YAML reader refused, and where: its problem
+     * and the line and column it was found at, "could not find expected ':'
+     * (line 6, column 1)". The reader's message is several lines (what it was
+     * doing, a snippet with a caret, the problem, each with a location), and
+     * its first line alone named neither the problem nor the place.
+     */
+    static String yamlProblem(String s) {
+        if (s == null || s.isBlank()) return "unreadable";
+        String[] lines = s.split("\\R");
+        String problem = null;
+        for (String line : lines) {
+            // The reader's sentences start at the margin; its snippets and locations are indented.
+            if (!line.isBlank() && !Character.isWhitespace(line.charAt(0))) problem = line;
+        }
+        if (problem == null) problem = lines[0].trim();
+        problem = problem.replaceFirst("^[\\w.$]+(?:Exception|Error):\\s*", "").trim();
+        java.util.regex.Matcher m = YAML_WHERE.matcher(s);
+        String at = null;
+        while (m.find()) at = "line " + m.group(1) + ", column " + m.group(2);
+        return at == null ? problem : problem + " (" + at + ")";
     }
 }
