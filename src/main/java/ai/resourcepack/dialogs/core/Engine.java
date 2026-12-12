@@ -1009,19 +1009,43 @@ public final class Engine implements DialogEngineAPI {
 
     @Override
     public boolean open(Player player, String dialogId, Map<String, String> values) {
-        if (player == null || !player.isOnline()) return false;
+        return open(player, dialogId, null, values);
+    }
+
+    @Override
+    public boolean open(Player player, String dialogId, String page, Map<String, String> values) {
+        if (player == null || !player.isOnline() || dialogId == null) return false;
+        String id = dialogId.toLowerCase(Locale.ROOT);
+        // A drawn dialog or one of its pages, by our id or Studio's (DrawnDialogs.target).
+        Optional<DrawnDialogs.Target> target = dialogs.containsKey(id) ? Optional.empty() : drawn.target(id);
+        String start = target.map(DrawnDialogs.Target::page).orElse(null);
+        if (page != null && !page.isBlank()) {
+            if (target.isEmpty()) return false;
+            start = drawn.pageOf(target.get().id(), page).orElse(null);
+            if (start == null) return false;
+        }
         if (Tasks.folia() && !Tasks.owns(player)) {
             // Folia: drawn on the player's own region. Shown a tick later, so
             // the answer is a guess; a dialog that does not exist is still no.
-            String known = dialogId.toLowerCase(Locale.ROOT);
-            if (!drawn.has(known) && !dialogs.containsKey(known)) return false;
-            Tasks.on(plugin, player, () -> open(player, dialogId, values));
+            if (target.isEmpty() && !dialogs.containsKey(id)) return false;
+            Tasks.on(plugin, player, () -> open(player, dialogId, page, values));
             return true;
         }
-        String id = dialogId.toLowerCase(Locale.ROOT);
-        if (drawn.has(id)) return drawn.open(player, id, values, Set.of());
+        if (target.isPresent()) return drawn.open(player, target.get().id(), start, values, Set.of());
         if (!dialogs.containsKey(id)) return false;
         return show(player, new Session(player.getUniqueId(), id, values == null ? Map.of() : values, Set.of(), null), false);
+    }
+
+    @Override
+    public Optional<String> page(Player player) {
+        Session s = player == null ? null : sessions.get(player.getUniqueId());
+        if (s == null || !drawn.has(s.dialogId)) return Optional.empty();
+        return drawn.page(player);
+    }
+
+    @Override
+    public List<String> pages(String dialogId) {
+        return dialogId == null ? List.of() : drawn.target(dialogId).map(t -> drawn.pages(t.id())).orElse(List.of());
     }
 
     @Override

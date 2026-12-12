@@ -24,18 +24,34 @@ public final class Session {
     /** Keys whose values a player typed: escaped where printed, flattened to one line in commands. */
     public final Set<String> untrusted;
     public final Session previous;
+    /**
+     * The page of a drawn dialog it opens on, as Studio names it ({@code
+     * studio:<x>.<page>}), or null for its first: {@code /de open shop:main.audio}
+     * and {@code open(player, id, page, values)}.
+     */
+    public final String startPage;
 
     public Session(UUID viewer, String dialogId, Map<String, String> values, Set<String> untrusted, Session previous) {
+        this(viewer, dialogId, values, untrusted, previous, null);
+    }
+
+    private Session(UUID viewer, String dialogId, Map<String, String> values, Set<String> untrusted, Session previous, String startPage) {
         this.viewer = viewer;
         this.dialogId = dialogId;
         this.values = new LinkedHashMap<>(values);
         this.untrusted = new HashSet<>(untrusted);
         this.previous = trim(previous);
+        this.startPage = startPage;
+    }
+
+    /** The same dialog opening on another of its pages (null: its first). */
+    public Session atPage(String page) {
+        return new Session(viewer, dialogId, values, untrusted, previous, page);
     }
 
     /** The same dialog with different values (refresh, page, failed check). */
     public Session with(Map<String, String> newValues, Set<String> newUntrusted) {
-        return new Session(viewer, dialogId, newValues, newUntrusted, previous);
+        return new Session(viewer, dialogId, newValues, newUntrusted, previous, startPage);
     }
 
     /** Another dialog opened from this one, carrying its values. */

@@ -35,7 +35,8 @@ dialogs never leave the server.
 | Command | | Permission |
 |---|---|---|
 | `/de list` | Every dialog, by namespace, with its command | `dialogengine.list` |
-| `/de open <id> [player] [key=value ...]` | Open one, with values | `dialogengine.open` |
+| `/de open <id>[.<page>] [player] [key=value ...]` | Open one, with values; a drawn dialog on any of its pages | `dialogengine.open` |
+| `/de var <setting> <value> [player]` | Change a player's setting, as their own click would | `dialogengine.var` |
 | `/de info <id>` | What a dialog is made of | `dialogengine.info` |
 | `/de edit <id>` | Draw one in the browser editor, or make a new one | `dialogengine.edit` |
 | `/de pack` | Write the drawn dialogs' resource pack to a file | `dialogengine.pack` |
@@ -53,6 +54,8 @@ Every node is op-only by default.
 | `dialogengine.list` | `/de list` |
 | `dialogengine.open` | `/de open` on yourself. It opens any dialog, whatever `permission:` the dialog asks for |
 | `dialogengine.open.others` | `/de open <id> <player>` on somebody else, on top of `dialogengine.open` |
+| `dialogengine.var` | `/de var` on yourself |
+| `dialogengine.var.others` | `/de var <setting> <value> <player>` on somebody else, on top of `dialogengine.var` |
 | `dialogengine.info` | `/de info` |
 | `dialogengine.edit` | `/de edit`. Pressing Send in the editor writes files into the server's dialog folder |
 | `dialogengine.pack` | `/de pack` |

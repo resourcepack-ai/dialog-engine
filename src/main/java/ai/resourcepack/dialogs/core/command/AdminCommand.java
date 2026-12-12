@@ -21,7 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * {@code /dialogengine} ({@code /de}): list, open, info, edit, pack, item, reload.
+ * {@code /dialogengine} ({@code /de}): list, open, var, info, edit, pack, item, reload.
  *
  * <p>The command itself needs nothing: each subcommand checks its own
  * {@code dialogengine.<subcommand>} (see {@link #permissionFor}), and opening a
@@ -32,7 +32,7 @@ import java.util.Map;
 public final class AdminCommand implements TabExecutor {
 
     /** Every subcommand, in the order help and tab-completion show them. */
-    public static final List<String> SUBCOMMANDS = List.of("list", "open", "info", "edit", "pack", "item", "reload");
+    public static final List<String> SUBCOMMANDS = List.of("list", "open", "var", "info", "edit", "pack", "item", "reload");
 
     /** What running {@code /de <sub>} needs. */
     public static String permissionFor(String sub) {
@@ -41,6 +41,9 @@ public final class AdminCommand implements TabExecutor {
 
     /** What opening a dialog on a player other than yourself needs, on top of {@code dialogengine.open}. */
     public static final String OPEN_OTHERS = "dialogengine.open.others";
+
+    /** What changing a player other than yourself's setting needs, on top of {@code dialogengine.var}. */
+    public static final String VAR_OTHERS = "dialogengine.var.others";
 
     /** The subcommands that run on Folia's global region rather than the region of whoever typed them. */
     private static final List<String> GLOBAL = List.of("reload", "edit", "pack");
@@ -132,9 +135,52 @@ public final class AdminCommand implements TabExecutor {
                 byNamespace.forEach((ns, names) -> Platform.send(sender, Text.MM.deserialize(
                         "<#3670f8>" + ns + "</#3670f8><dark_gray>:</dark_gray> <gray>" + String.join("<dark_gray>,</dark_gray> ", names))));
             }
+            case "var" -> {
+                if (args.length < 3) {
+                    say(sender, "/de var <setting> <value> [player] <dark_gray>·</dark_gray> sets a player's setting, as their own click on a drawn dialog would.");
+                    return true;
+                }
+                String name = args[1].toLowerCase(Locale.ROOT);
+                String value = args[2];
+                java.util.Set<String> offered = engine.drawn.declaredSettings().get(name);
+                if (offered == null) {
+                    say(sender, "<red>No drawn dialog has a setting called " + Text.MM.escapeTags(name) + ".");
+                    return true;
+                }
+                if (!offered.contains(value)) {
+                    say(sender, "<red>" + Text.MM.escapeTags(name) + " can be " + Text.MM.escapeTags(String.join(", ", offered)) + ".");
+                    return true;
+                }
+                Player target = sender instanceof Player p ? p : null;
+                if (args.length >= 4) {
+                    target = Bukkit.getPlayerExact(args[3]);
+                    if (target == null) {
+                        say(sender, "<red>" + Text.MM.escapeTags(args[3]) + " is not online.");
+                        return true;
+                    }
+                }
+                if (target == null) {
+                    say(sender, "Say which player: /de var " + name + " " + Text.MM.escapeTags(value) + " <player>");
+                    return true;
+                }
+                if (target != sender && !sender.hasPermission(VAR_OTHERS)) {
+                    say(sender, "<red>You need " + VAR_OTHERS + " to change somebody else's setting.");
+                    return true;
+                }
+                Player to = target;
+                Tasks.now(engine.plugin(), to, () -> {
+                    if (!engine.setSetting(to, name, value)) {
+                        say(sender, "<red>It could not be kept; the console says why.");
+                        return;
+                    }
+                    // What they have open shows it at once, as their own click would.
+                    if (engine.page(to).isPresent()) engine.refresh(to);
+                    say(sender, "Set <white>" + name + "</white> to <white>" + Text.MM.escapeTags(value) + "</white> for <white>" + to.getName() + "</white>.");
+                });
+            }
             case "open" -> {
                 if (args.length < 2) {
-                    say(sender, "/de open <id> [player] [key=value ...]");
+                    say(sender, "/de open <id>[.<page>] [player] [key=value ...]");
                     return true;
                 }
                 String id = args[1].toLowerCase(Locale.ROOT);
@@ -161,16 +207,20 @@ public final class AdminCommand implements TabExecutor {
                     say(sender, "<red>You need " + OPEN_OTHERS + " to open a dialog on somebody else.");
                     return true;
                 }
-                if (engine.def(id) == null && !engine.drawn.has(id)) {
-                    say(sender, "<red>There is no dialog called " + Text.MM.escapeTags(id) + ". <gray>/de list");
+                // A drawn dialog, or one of its pages: shop:main.audio, or Studio's
+                // own studio:shop_main.audio, which is what RP Engine opens it by.
+                java.util.Optional<DrawnDialogs.Target> drawnTarget = engine.def(id) != null ? java.util.Optional.empty() : engine.drawn.target(id);
+                if (engine.def(id) == null && drawnTarget.isEmpty()) {
+                    say(sender, "<red>There is no dialog or page called " + Text.MM.escapeTags(id) + ". <gray>/de list");
                     return true;
                 }
                 Player to = target;
                 // Folia: drawn on the target's own region, which the console's
                 // (or another player's) is not.
                 Tasks.now(engine.plugin(), to, () -> {
-                    if (engine.drawn.has(id)) {
-                        if (!engine.drawn.open(to, id, values, values.keySet())) say(sender, "<red>It did not open; the console says why.");
+                    if (drawnTarget.isPresent()) {
+                        DrawnDialogs.Target t = drawnTarget.get();
+                        if (!engine.drawn.open(to, t.id(), t.page(), values, values.keySet())) say(sender, "<red>It did not open; the console says why.");
                         return;
                     }
                     // Typed by staff, but still typed: escape it where it is printed.
@@ -200,7 +250,8 @@ public final class AdminCommand implements TabExecutor {
                 for (String s : SUBCOMMANDS) {
                     if (!sender.hasPermission(permissionFor(s))) continue;
                     usable.add("<white>" + switch (s) {
-                        case "open" -> sender.hasPermission(OPEN_OTHERS) ? "/de open <id> [player] [key=value]" : "/de open <id> [key=value]";
+                        case "open" -> sender.hasPermission(OPEN_OTHERS) ? "/de open <id>[.<page>] [player] [key=value]" : "/de open <id>[.<page>] [key=value]";
+                        case "var" -> sender.hasPermission(VAR_OTHERS) ? "/de var <setting> <value> [player]" : "/de var <setting> <value>";
                         case "info", "edit" -> "/de " + s + " <id>";
                         default -> "/de " + s;
                     } + "</white>");
@@ -223,10 +274,30 @@ public final class AdminCommand implements TabExecutor {
         }
         String sub = args[0].toLowerCase(Locale.ROOT);
         if (!SUBCOMMANDS.contains(sub) || !sender.hasPermission(permissionFor(sub))) return out;
+        String typed = args[args.length - 1].toLowerCase(Locale.ROOT);
         if (args.length == 2 && (args[0].equalsIgnoreCase("open") || args[0].equalsIgnoreCase("info") || args[0].equalsIgnoreCase("edit"))) {
-            for (String id : engine.ids()) if (id.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(id);
+            for (String id : engine.ids()) {
+                if (id.startsWith(typed)) out.add(id);
+                // Its pages too, once the dialog's id is typed out: shop:main.audio.
+                if (args[0].equalsIgnoreCase("open") && (typed.equals(id) || typed.startsWith(id + "."))) {
+                    List<String> pages = engine.drawn.pages(id);
+                    for (String page : pages.subList(Math.min(1, pages.size()), pages.size())) {
+                        String name = id + page.substring(pages.get(0).length());
+                        if (name.startsWith(typed)) out.add(name);
+                    }
+                }
+            }
         } else if (args.length == 3 && args[0].equalsIgnoreCase("open") && sender.hasPermission(OPEN_OTHERS)) {
-            for (Player p : Bukkit.getOnlinePlayers()) if (p.getName().toLowerCase(Locale.ROOT).startsWith(args[2].toLowerCase(Locale.ROOT))) out.add(p.getName());
+            for (Player p : Bukkit.getOnlinePlayers()) if (p.getName().toLowerCase(Locale.ROOT).startsWith(typed)) out.add(p.getName());
+        } else if (args[0].equalsIgnoreCase("var")) {
+            Map<String, java.util.Set<String>> settings = engine.drawn.declaredSettings();
+            if (args.length == 2) {
+                for (String name : settings.keySet()) if (name.startsWith(typed)) out.add(name);
+            } else if (args.length == 3) {
+                for (String value : settings.getOrDefault(args[1].toLowerCase(Locale.ROOT), java.util.Set.of())) if (value.toLowerCase(Locale.ROOT).startsWith(typed)) out.add(value);
+            } else if (args.length == 4 && sender.hasPermission(VAR_OTHERS)) {
+                for (Player p : Bukkit.getOnlinePlayers()) if (p.getName().toLowerCase(Locale.ROOT).startsWith(typed)) out.add(p.getName());
+            }
         }
         return out;
     }

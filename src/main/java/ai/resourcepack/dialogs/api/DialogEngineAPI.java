@@ -5,6 +5,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
 import java.io.File;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -37,6 +38,28 @@ public interface DialogEngineAPI {
      * pass anything a player typed through {@link #escape} first.
      */
     boolean open(Player player, String dialogId, Map<String, String> values);
+
+    /**
+     * Opens a drawn dialog (one made in Studio) on one of its pages: {@code
+     * page} is the page's own name ({@code "audio"}) or Studio's ({@code
+     * "studio:settings.audio"}, what RP Engine calls it), and null opens the
+     * first. {@code dialogId} may also name the page itself ({@code
+     * "shop:main.audio"} or {@code "studio:shop_main.audio"}), which
+     * {@link #open(Player, String, Map)} accepts too.
+     *
+     * @return false when there is no such dialog or page, or the open was cancelled
+     */
+    boolean open(Player player, String dialogId, String page, Map<String, String> values);
+
+    /**
+     * The page of a drawn dialog the player has open, as Studio names it
+     * ({@code studio:<dialog>} for the first, {@code studio:<dialog>.<page>}),
+     * or empty when what they have open is not a drawn dialog.
+     */
+    Optional<String> page(Player player);
+
+    /** Every page of a drawn dialog as Studio names them, first first; empty for any other dialog. */
+    List<String> pages(String dialogId);
 
     /** Closes whatever dialog the player has open. */
     void close(Player player);

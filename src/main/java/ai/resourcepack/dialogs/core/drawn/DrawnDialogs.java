@@ -14,6 +14,7 @@ import ai.resourcepack.common.scheduler.Tasks;
 import ai.resourcepack.common.quick.StandIn;
 import ai.resourcepack.dialogs.api.event.DialogClickEvent;
 import ai.resourcepack.dialogs.api.event.DialogCloseEvent;
+import ai.resourcepack.dialogs.api.event.DialogPageChangeEvent;
 import ai.resourcepack.dialogs.api.event.DialogSettingChangeEvent;
 import ai.resourcepack.dialogs.api.event.DialogSlotMoveEvent;
 import ai.resourcepack.dialogs.core.Engine;
@@ -344,6 +345,15 @@ public final class DrawnDialogs {
             if (value != null) return Optional.of(value);
         }
         return Optional.empty();
+    }
+
+    /** Every setting a loaded drawn dialog declares, with every value one of them offers for it. */
+    public Map<String, Set<String>> declaredSettings() {
+        Map<String, Set<String>> out = new java.util.TreeMap<>();
+        for (Drawn d : dialogs.values()) {
+            d.vars().forEach((name, values) -> out.computeIfAbsent(name, k -> new java.util.TreeSet<>()).addAll(values));
+        }
+        return out;
     }
 
     /** Whether any loaded dialog declares this setting. */
@@ -808,25 +818,89 @@ public final class DrawnDialogs {
         return Optional.empty();
     }
 
+    /** A drawn dialog and one of its pages, as Studio names it ({@code studio:<x>.<page>}); null is its first. */
+    public record Target(String id, String page) {}
+
+    /**
+     * What an id names: a drawn dialog ({@code shop:main}), one of its pages
+     * ({@code shop:main.audio}), or either by Studio's own name for it ({@code
+     * studio:shop_main}, {@code studio:shop_main.audio}), which is what RP
+     * Engine calls the same pages. Empty when it names none of them.
+     */
+    public Optional<Target> target(String spec) {
+        if (spec == null || spec.isBlank()) return Optional.empty();
+        String s = spec.trim().toLowerCase(Locale.ROOT);
+        Drawn whole = dialogs.get(s);
+        if (whole != null) return Optional.of(new Target(whole.id, null));
+        for (Drawn d : dialogs.values()) {
+            if (d.pages.containsKey(s)) return Optional.of(new Target(d.id, s.equals(d.first) ? null : s));
+        }
+        int dot = s.lastIndexOf('.');
+        if (dot > s.indexOf(':') && dot < s.length() - 1) {
+            Drawn d = dialogs.get(s.substring(0, dot));
+            if (d != null) {
+                String key = d.first + s.substring(dot);
+                if (d.pages.containsKey(key)) return Optional.of(new Target(d.id, key));
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * One of a drawn dialog's pages by its own name ({@code audio}) or Studio's
+     * ({@code studio:shop_main.audio}). Null or blank is the first page.
+     */
+    public Optional<String> pageOf(String drawnId, String page) {
+        Drawn d = dialogs.get(drawnId.toLowerCase(Locale.ROOT));
+        if (d == null) return Optional.empty();
+        if (page == null || page.isBlank()) return Optional.of(d.first);
+        String p = page.trim().toLowerCase(Locale.ROOT);
+        if (d.pages.containsKey(p)) return Optional.of(p);
+        String key = d.first + "." + p;
+        return d.pages.containsKey(key) ? Optional.of(key) : Optional.empty();
+    }
+
+    /** The page of a drawn dialog the player has on screen, as Studio names it, or empty. */
+    public Optional<String> page(Player player) {
+        Shown shown = lastShown.get(player.getUniqueId());
+        return shown == null || !shown.live ? Optional.empty() : Optional.of(shown.page);
+    }
+
+    /** Every page of a drawn dialog, as Studio names them, first first. */
+    public List<String> pages(String drawnId) {
+        Drawn d = dialogs.get(drawnId.toLowerCase(Locale.ROOT));
+        return d == null ? List.of() : List.copyOf(d.pages.keySet());
+    }
+
     // ------------------------------------------------------------------ showing
 
     /** Opens one by id, as a session of its own: through the engine, so it is shown the way every dialog is. */
     public boolean open(Player player, String id, Map<String, String> values, Set<String> untrusted) {
+        return open(player, id, null, values, untrusted);
+    }
+
+    /** {@link #open} on one of its pages ({@link #pageOf}'s names); false when it has no such page. */
+    public boolean open(Player player, String id, String page, Map<String, String> values, Set<String> untrusted) {
         Drawn d = dialogs.get(id.toLowerCase(Locale.ROOT));
         if (d == null) return false;
-        return engine.show(player, new Session(player.getUniqueId(), d.id, values == null ? Map.of() : values,
-                untrusted == null ? Set.of() : untrusted, null), false);
+        Optional<String> key = pageOf(d.id, page);
+        if (key.isEmpty()) return false;
+        Session session = new Session(player.getUniqueId(), d.id, values == null ? Map.of() : values,
+                untrusted == null ? Set.of() : untrusted, null);
+        return engine.show(player, key.get().equals(d.first) ? session : session.atPage(key.get()), false);
     }
 
     /**
-     * Shows a session's drawn dialog: on its first page, or (redrawn for the
-     * same dialog) on the page the player was looking at.
+     * Shows a session's drawn dialog: on the page it was opened on (its first,
+     * unless it named one), or (redrawn for the same dialog) on the page the
+     * player was looking at.
      */
     public boolean show(Player player, Session session, boolean reopened) {
         Drawn d = dialogs.get(session.dialogId);
         if (d == null) return false;
         Shown before = lastShown.get(player.getUniqueId());
-        String page = reopened && before != null && before.drawn.equals(d.id) && d.pages.containsKey(before.page) ? before.page : d.first;
+        String start = session.startPage != null && d.pages.containsKey(session.startPage) ? session.startPage : d.first;
+        String page = reopened && before != null && before.drawn.equals(d.id) && d.pages.containsKey(before.page) ? before.page : start;
         return showPage(player, d, page, session);
     }
 
@@ -1111,15 +1185,25 @@ public final class DrawnDialogs {
             }
         }
         if (picture(json, command) || picture(seen, command)) clickSound(player, d, shown, command);
+        // Page turns, settings and slots are answered in this tick, as RP Engine
+        // answers /rp page: /dialogclick is a command, run on the player's own
+        // thread already, and a tick later is a tick of a click doing nothing.
         if (args[0].equalsIgnoreCase("page") && args.length == 2) {
             String page = args[1].toLowerCase(Locale.ROOT);
-            Tasks.on(engine.plugin(), player, () -> showPage(player, d, page, shown.session));
+            Tasks.now(engine.plugin(), player, () -> {
+                if (!page.equals(shown.page) && DialogPageChangeEvent.getHandlerList().getRegisteredListeners().length > 0) {
+                    DialogPageChangeEvent event = new DialogPageChangeEvent(player, d.id, shown.page, page);
+                    Bukkit.getPluginManager().callEvent(event);
+                    if (event.isCancelled()) return;
+                }
+                showPage(player, d, page, shown.session);
+            });
         } else if (args[0].equalsIgnoreCase("var") && args.length >= 3) {
             String name = args[1].toLowerCase(Locale.ROOT);
             String value = args[2];
             if (!d.vars.getOrDefault(name, Set.of()).contains(value)) return;
             String page = args.length >= 4 ? args[3].toLowerCase(Locale.ROOT) : shown.page;
-            Tasks.on(engine.plugin(), player, () -> {
+            Tasks.now(engine.plugin(), player, () -> {
                 Optional<String> was = setting(player, name);
                 if (was.isEmpty()) was = Optional.ofNullable(d.defaults().get(name));
                 String old = was.orElse(null);
@@ -1139,7 +1223,7 @@ public final class DrawnDialogs {
             // DialogSlots), then the page again with the items where they now are.
             Optional<DialogSlots.Key> key = DialogSlots.Key.parse(args[1]);
             if (key.isEmpty()) return;
-            Tasks.on(engine.plugin(), player, () -> {
+            Tasks.now(engine.plugin(), player, () -> {
                 slots().click(player, slotKey(d.id), key.get());
                 showPage(player, d, shown.page, shown.session);
             });
