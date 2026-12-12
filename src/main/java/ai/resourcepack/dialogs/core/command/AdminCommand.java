@@ -233,7 +233,9 @@ public final class AdminCommand implements TabExecutor {
                     say(sender, "/de info <id>");
                     return true;
                 }
-                DialogDef d = engine.def(args[1].toLowerCase(Locale.ROOT));
+                String key = args[1].toLowerCase(Locale.ROOT);
+                DialogDef d = engine.def(key);
+                if (d == null) d = engine.drawn.get(key).map(DrawnDialogs.Drawn::def).orElse(null);
                 if (d == null) {
                     say(sender, "<red>No such dialog.");
                     return true;
@@ -244,6 +246,14 @@ public final class AdminCommand implements TabExecutor {
                         + (d.command() != null ? ", /" + d.command() : "")
                         + (d.permission() != null ? ", needs " + d.permission() : "")
                         + (d.args().isEmpty() ? "" : ", args " + String.join(" ", d.args()))));
+                // A drawn dialog's pages, and whether they turn without the server (DrawnRegistry).
+                List<String> pages = engine.drawn.pages(d.id());
+                if (pages.size() > 1) {
+                    Platform.send(sender, Text.MM.deserialize("<gray> " + pages.size() + " pages; "
+                            + (engine.drawn.pagesTurnInstantly(d.id())
+                            ? "they turn instantly, without waiting for the server"
+                            : "they wait for the server. After a restart the ones with nothing per-player in them turn instantly")));
+                }
             }
             default -> {
                 List<String> usable = new ArrayList<>();

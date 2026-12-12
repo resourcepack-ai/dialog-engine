@@ -176,13 +176,18 @@ public final class DrawnDialogs {
      * numbered name ({@link #rowValues}): what an action on that row acts on.
      */
     private record Shown(String drawn, String page, Session session, String nonce, boolean permitted, long at, boolean live, String json,
-                         Rows rows) {
+                         Rows rows, Set<String> reach) {
         Shown used() {
-            return new Shown(drawn, page, session, null, permitted, at, live, json, rows);
+            return new Shown(drawn, page, session, null, permitted, at, live, json, rows, reach);
         }
 
         Shown retired() {
-            return new Shown(drawn, page, session, null, permitted, at, false, json, rows);
+            return new Shown(drawn, page, session, null, permitted, at, false, json, rows, reach);
+        }
+
+        /** The player's client turned to {@code other} by itself: its registry copy is what they see. */
+        Shown turnedTo(String other, String copy) {
+            return new Shown(drawn, other, session, nonce, permitted, at, live, copy, Rows.NONE, reach);
         }
     }
 
@@ -404,7 +409,19 @@ public final class DrawnDialogs {
         dialogs = java.util.Collections.unmodifiableMap(next);
         unknownOpens();
         registerCommands();
+        // The pages the client can turn to by itself after the next restart (DrawnRegistry).
+        Map<String, Map<String, String>> pages = new LinkedHashMap<>();
+        for (Drawn d : next.values()) pages.put(d.id, d.pages);
+        registry().write(pages);
     }
+
+    /** The drawn pages' datapack, made on the first load: what was on disk then is what the registry holds. */
+    private synchronized DrawnRegistry registry() {
+        if (registry == null) registry = new DrawnRegistry(engine.plugin().getLogger());
+        return registry;
+    }
+
+    private DrawnRegistry registry;
 
     /** {@code [open] <id>} or {@code [dialog] <id>}, the id first. */
     private static final Pattern OPEN_ACTION = Pattern.compile("^\\[(?:open|dialog)]\\s+(\\S+).*$", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
@@ -866,6 +883,12 @@ public final class DrawnDialogs {
         return shown == null || !shown.live ? Optional.empty() : Optional.of(shown.page);
     }
 
+    /** Whether some of a drawn dialog's pages turn on the client, without the server (DrawnRegistry). */
+    public boolean pagesTurnInstantly(String drawnId) {
+        Drawn d = dialogs.get(drawnId.toLowerCase(Locale.ROOT));
+        return d != null && !registry().instantPages(d.id, d.pages).isEmpty();
+    }
+
     /** Every page of a drawn dialog, as Studio names them, first first. */
     public List<String> pages(String drawnId) {
         Drawn d = dialogs.get(drawnId.toLowerCase(Locale.ROOT));
@@ -930,8 +953,14 @@ public final class DrawnDialogs {
             json = DialogItems.fill(json, slots().reader(player), slots().held(player, cid).orElse(null), d.itemIcons,
                     engine.drawnPack.pictures());
         }
+        // Links to pages the client already holds as they are turn there without
+        // a round trip, once a restart has read them (DrawnRegistry).
+        Set<String> reach = registry().instantPages(d.id, d.pages);
+        if (!reach.isEmpty()) {
+            json = DrawnRegistry.swap(json, p -> reach.contains(p) ? DrawnRegistry.registryId(d.id, p) : null);
+        }
         boolean permitted = d.permission == null || player.hasPermission(d.permission);
-        lastShown.put(player.getUniqueId(), new Shown(d.id, page, session, nonce, permitted, System.currentTimeMillis(), true, json, rows));
+        lastShown.put(player.getUniqueId(), new Shown(d.id, page, session, nonce, permitted, System.currentTimeMillis(), true, json, rows, reach));
         if (Platform.showJson(player, json, engine.plugin().getLogger())) {
             engine.replacedScreen(player);
             return true;
@@ -982,6 +1011,27 @@ public final class DrawnDialogs {
      * again: every press of the key opens it afresh. Not for a copy of a page
      * changed since it was drawn, whose clicks may now mean something else.
      */
+    /**
+     * Follows a player whose client turned to another page by itself: a click
+     * that the page they were sent does not hold, and the registry copy of a
+     * page they could have turned to does, says they are on that page now. So
+     * the click is checked against it, and a redraw after it draws that page.
+     */
+    private Shown turned(Player player, Drawn d, Shown sent, String command) {
+        if (sent.reach.isEmpty()) return sent;
+        String stored = visible(player, d, d.pages.get(sent.page), sent.session.values);
+        if (holds(stored, command) || holds(sent.json, command)) return sent;
+        for (String page : sent.reach) {
+            if (page.equals(sent.page) || !d.pages.containsKey(page)) continue;
+            String copy = DrawnRegistry.swap(d.pages.get(page), p -> sent.reach.contains(p) ? DrawnRegistry.registryId(d.id, p) : null);
+            if (!holds(copy, command)) continue;
+            Shown on = sent.turnedTo(page, copy);
+            lastShown.replace(player.getUniqueId(), sent, on);
+            return on;
+        }
+        return sent;
+    }
+
     private Shown adopt(Player player, String[] args, Shown shown) {
         Map<String, Copy> mine = quickCopies.get(player.getUniqueId());
         if (mine == null || mine.isEmpty()) return shown;
@@ -991,7 +1041,7 @@ public final class DrawnDialogs {
             Copy copy = e.getValue();
             Drawn d = dialogs.get(e.getKey());
             if (d == null || !copy.source.equals(d.pages.get(copy.page)) || !holds(copy.json, sent)) continue;
-            Shown adopted = new Shown(d.id, copy.page, copy.session, copy.nonce, true, System.currentTimeMillis(), true, copy.json, copy.rows);
+            Shown adopted = new Shown(d.id, copy.page, copy.session, copy.nonce, true, System.currentTimeMillis(), true, copy.json, copy.rows, Set.of());
             lastShown.put(player.getUniqueId(), adopted);
             return adopted;
         }
@@ -1147,11 +1197,14 @@ public final class DrawnDialogs {
     public void click(Player player, String[] args) {
         if (args.length == 0 || !engine.allowClick(player)) return;
         UUID uuid = player.getUniqueId();
-        Shown shown = adopt(player, args, lastShown.get(uuid));
-        Drawn d = shown == null || !shown.live ? null : dialogs.get(shown.drawn);
+        Shown sent = adopt(player, args, lastShown.get(uuid));
+        Drawn d = sent == null || !sent.live ? null : dialogs.get(sent.drawn);
         boolean act = args[0].equalsIgnoreCase("act");
         // An action click is held as written, without the nonce it was sent with.
         String command = CLICK + " " + String.join(" ", act && args.length == 3 ? Arrays.copyOf(args, 2) : args);
+        // The page the click came from: the one the player was sent, or one
+        // their client turned to by itself out of the registry (DrawnRegistry).
+        Shown shown = d == null ? sent : turned(player, d, sent, command);
         // A click is checked against the page as stored and as the player saw it:
         // a switch, slider or dropdown's command names its next value through a
         // placeholder, so only the filled drawing holds it. Both without what was
@@ -1177,7 +1230,10 @@ public final class DrawnDialogs {
             refuse(player, d, shown);
             return;
         }
-        if (act) {
+        // A page the client can turn to out of the registry may be its copy, which
+        // carries no nonce: an action on it is taken without one (DrawnRegistry).
+        boolean registryCopy = act && args.length == 2 && shown.reach.contains(shown.page);
+        if (act && !registryCopy) {
             if (args.length != 3 || shown.nonce == null
                     || !MessageDigest.isEqual(shown.nonce.getBytes(StandardCharsets.UTF_8), args[2].getBytes(StandardCharsets.UTF_8))
                     || !lastShown.replace(uuid, shown, shown.used())) {
