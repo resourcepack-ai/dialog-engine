@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.command;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import ai.resourcepack.common.scheduler.Tasks;
 import ai.resourcepack.dialogs.core.Engine;
 import ai.resourcepack.dialogs.core.platform.Platform;
@@ -43,12 +44,12 @@ public final class OpenCommands {
         for (DialogDef def : defs) {
             if (def.command() == null) continue;
             if (taken.contains(def.command())) {
-                engine.warnOnce(def.id() + " wants /" + def.command() + ", which another dialog already has");
+                engine.warnOnce(Messages.console("command-taken-by-dialog", "dialog", def.id(), "command", def.command()));
                 continue;
             }
             Command existing = map.getCommand(def.command());
             if (existing != null) {
-                engine.warnOnce(def.id() + " wants /" + def.command() + ", which " + owner(existing) + " already has; it goes without");
+                engine.warnOnce(Messages.console("command-taken", "dialog", def.id(), "command", def.command(), "owner", owner(existing)));
                 continue;
             }
             List<String> aliases = new ArrayList<>();
@@ -90,7 +91,7 @@ public final class OpenCommands {
 
     private static String owner(Command c) {
         if (c instanceof org.bukkit.command.PluginIdentifiableCommand p) return p.getPlugin().getName();
-        return "the server";
+        return Messages.line("problems.the-server");
     }
 
     final class DialogCommand extends Command {
@@ -98,7 +99,7 @@ public final class OpenCommands {
         private final String dialogId;
 
         DialogCommand(String name, List<String> aliases, String dialogId) {
-            super(name, "Opens a dialog", "/" + name, aliases);
+            super(name, Messages.line("commands.description"), "/" + name, aliases);
             this.dialogId = dialogId;
         }
 
@@ -106,7 +107,7 @@ public final class OpenCommands {
         public boolean execute(CommandSender sender, String label, String[] args) {
             if (sender instanceof org.bukkit.command.ProxiedCommandSender proxied) sender = proxied.getCallee();
             if (!(sender instanceof Player player)) {
-                sender.sendMessage("Only players can open dialogs. Use /de open " + dialogId + " <player>.");
+                Messages.tell(sender, "players.players-only", "dialog", dialogId);
                 return true;
             }
             DialogDef def = engine.def(dialogId);

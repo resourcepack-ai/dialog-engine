@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.quick;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import ai.resourcepack.common.scheduler.Tasks;
 import ai.resourcepack.common.quick.JoinCopies;
 import ai.resourcepack.common.quick.QuickActionPack;
@@ -93,8 +94,7 @@ public final class QuickActions {
             String launcher = launcher(def).toString();
             String refused = DialogPackets.refusal(launcher);
             if (refused != null) {
-                engine.plugin().getLogger().warning(def.id() + " is left off the Quick Actions key: the game will not read its launcher ("
-                        + refused + ")");
+                engine.plugin().getLogger().warning(Messages.console("quick-left-off", "dialog", def.id(), "error", refused));
                 continue;
             }
             next.put(id, def);
@@ -107,13 +107,11 @@ public final class QuickActions {
         try {
             boolean changed = QuickActionPack.write(worlds.get(0), PACK, "Dialog Engine quick actions. Generated; edits are overwritten.", files);
             if (changed) {
-                engine.plugin().getLogger().info(files.isEmpty()
-                        ? "Nothing is on the Quick Actions key any more. That takes effect when the server next restarts."
-                        : "The Quick Actions key (G) now opens " + String.join(", ", next.values().stream().map(DialogDef::id).toList())
-                        + ". That takes effect when the server next restarts.");
+                engine.plugin().getLogger().info(files.isEmpty() ? Messages.console("quick-empty")
+                        : Messages.console("quick-opens", "dialogs", String.join(", ", next.values().stream().map(DialogDef::id).toList())));
             }
         } catch (IOException | RuntimeException e) {
-            engine.plugin().getLogger().log(Level.WARNING, "Could not write the quick actions datapack", e);
+            engine.plugin().getLogger().log(Level.WARNING, Messages.console("quick-not-written"), e);
         }
 
         // A drawn copy is glyphs in the drawn pack, so the pack goes to everybody as they join.
@@ -124,8 +122,7 @@ public final class QuickActions {
             installTried = true;
             copies = JoinCopies.install(engine.plugin());
             if (copies == null) {
-                engine.plugin().getLogger().info("This server cannot give each player their own copy of a quick action"
-                        + " (that needs Paper), so the Quick Actions key opens a launcher for every dialog on it.");
+                engine.plugin().getLogger().info(Messages.console("quick-no-copies"));
             }
         }
     }
@@ -150,11 +147,11 @@ public final class QuickActions {
             });
             drawn = later.get(5, TimeUnit.SECONDS);
         } catch (Exception e) {
-            engine.warnOnce("Could not draw a joining player's quick actions in time, so they get the launcher: " + e);
+            engine.warnOnce(Messages.console("quick-not-in-time", "error", e));
             return;
         }
         copies.put(player, drawn).forEach((id, why) ->
-                engine.warnOnce("The Quick Actions key opens the launcher for " + onKey.get(id).id() + ": the game will not read it as drawn (" + why + ")"));
+                engine.warnOnce(Messages.console("quick-launcher", "dialog", onKey.get(id).id(), "error", why)));
         // A login refused after this point never reaches quit, so its copies go here.
         Tasks.globalLater(engine.plugin(), () -> {
             if (Bukkit.getPlayer(player) == null) forget(player);
@@ -190,7 +187,7 @@ public final class QuickActions {
                 after.put(drawing, d.after());
                 out.put(id, dialog.toString());
             } catch (RuntimeException e) {
-                engine.warnOnce("Could not draw " + def.id() + " for the Quick Actions key, so it opens the launcher: " + e);
+                engine.warnOnce(Messages.console("quick-not-drawn", "dialog", def.id(), "error", e));
             }
         });
         sentAs.put(player, after);
@@ -241,7 +238,7 @@ public final class QuickActions {
         action.addProperty("id", Clicks.QUICK_ID);
         action.add("additions", additions);
         JsonObject button = new JsonObject();
-        button.add("label", Text.json(Text.MM.deserialize(engine.message("quick-open", "Open"))));
+        button.add("label", Text.json(Text.MM.deserialize(Messages.get("players.quick-open"))));
         button.add("action", action);
         JsonObject dialog = new JsonObject();
         dialog.addProperty("type", "minecraft:notice");

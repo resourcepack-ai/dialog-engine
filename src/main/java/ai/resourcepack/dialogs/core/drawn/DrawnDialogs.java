@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.drawn;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import ai.resourcepack.dialogruntime.DialogFeatures;
 import ai.resourcepack.dialogruntime.DialogBars;
 import ai.resourcepack.dialogruntime.DialogConditions;
@@ -401,7 +402,7 @@ public final class DrawnDialogs {
                         Drawn d = read(id, dir, moves.get(ns.getName() + "/" + dir.getName()));
                         if (d != null) next.put(id, d);
                     } catch (Exception e) {
-                        problems.add("drawn/" + ns.getName() + "/" + dir.getName() + ": " + e.getMessage());
+                        problems.add(Messages.line("problems.drawn-not-read", "folder", ns.getName() + "/" + dir.getName(), "error", e.getMessage()));
                     }
                 }
             }
@@ -442,8 +443,7 @@ public final class DrawnDialogs {
                     String target = m.group(1);
                     if (target.contains("{") || target.contains("%") || target.contains("$(")) continue;
                     if (engine.has(engine.resolve(target, d.def.namespace())) || !said.add(target)) continue;
-                    problems.add("drawn/" + d.id.replace(':', '/') + ": a click opens \"" + target
-                            + "\", which is none of Dialog Engine's dialogs (see /de list); pressing it says so");
+                    problems.add(Messages.line("problems.drawn-opens-unknown", "dialog", d.id.replace(':', '/'), "target", target));
                 }
             }
         }
@@ -555,12 +555,10 @@ public final class DrawnDialogs {
         }
         if (first == null) return null;
         if (!lacking.isEmpty()) {
-            engine.plugin().getLogger().warning("The drawn dialog " + id + " needs what this Dialog Engine cannot do ("
-                    + String.join(", ", lacking) + "). It opens without it: update Dialog Engine to show it as it was made.");
+            engine.plugin().getLogger().warning(Messages.console("drawn-needs-update", "dialog", id, "features", String.join(", ", lacking)));
         }
         for (String r : refused) {
-            problems.add("drawn/" + id.replace(':', '/') + ": a click runs \"" + r + "\", which its " + DrawnFiles.SOURCE
-                    + " does not have; that click does nothing");
+            problems.add(Messages.line("problems.drawn-runs-unknown", "dialog", id.replace(':', '/'), "command", r, "file", DrawnFiles.SOURCE));
         }
         String command = null;
         String permission = null;
@@ -965,7 +963,7 @@ public final class DrawnDialogs {
             engine.replacedScreen(player);
             return true;
         }
-        engine.plugin().getLogger().warning("Could not show drawn dialog " + d.id + ".");
+        engine.plugin().getLogger().warning(Messages.console("drawn-not-shown", "dialog", d.id));
         return false;
     }
 
@@ -1226,7 +1224,7 @@ public final class DrawnDialogs {
             return;
         }
         if (shown.permitted && d.permission != null && !player.hasPermission(d.permission)) {
-            Platform.send(player, Text.MM.deserialize(engine.message("no-permission", "<red>You can't do that.")));
+            Messages.tell(player, "players.no-permission");
             refuse(player, d, shown);
             return;
         }
@@ -1425,11 +1423,11 @@ public final class DrawnDialogs {
                 @Override
                 public boolean execute(CommandSender sender, String label, String[] args) {
                     if (!(sender instanceof Player p)) {
-                        sender.sendMessage("Only a player can open a dialog.");
+                        Messages.tell(sender, "players.players-only", "dialog", d.id);
                         return true;
                     }
                     if (d.permission != null && !p.hasPermission(d.permission)) {
-                        Platform.send(p, Text.MM.deserialize("<red>You cannot open that."));
+                        Messages.tell(p, "players.no-permission");
                         return true;
                     }
                     // {target} is who the command names, or (named nobody) the player themselves.
@@ -1476,9 +1474,9 @@ public final class DrawnDialogs {
                 redrawing.remove(id);
                 if (error == null) {
                     any[0] = true;
-                    say(tell, "Redrew <white>" + id + "</white> from its " + DrawnFiles.SOURCE + ".");
+                    say(tell, "redrew", "dialog", id, "file", DrawnFiles.SOURCE);
                 } else {
-                    say(tell, "<red>Could not redraw " + id + ": " + Text.MM.escapeTags(error) + ".</red> The old drawing stays until it can.");
+                    say(tell, "not-redrawn", "dialog", id, "error", error);
                 }
                 if (--left[0] == 0 && any[0]) {
                     engine.reload();
@@ -1488,10 +1486,10 @@ public final class DrawnDialogs {
         });
     }
 
-    private void say(CommandSender to, String mini) {
+    private void say(CommandSender to, String key, Object... values) {
         // The console always hears it: whoever asked may have gone (an RCON reload has).
-        engine.plugin().getLogger().info(Platform.plain(Text.MM.deserialize(mini)));
-        if (to instanceof Player p && p.isOnline()) Platform.send(p, Text.MM.deserialize("<#3670f8>Dialog Engine</#3670f8> <dark_gray>»</dark_gray> <gray>" + mini));
+        engine.plugin().getLogger().info(Messages.console(key, values));
+        if (to instanceof Player p && p.isOnline()) Messages.tell(p, "commands." + key, values);
     }
 
     public void shutdown() {

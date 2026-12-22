@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.drawn;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import ai.resourcepack.common.datapack.DataPackFolder;
 import ai.resourcepack.common.datapack.DataPackMeta;
 import ai.resourcepack.dialogruntime.DialogBars;
@@ -303,7 +304,7 @@ final class DrawnRegistry {
                     if (servedOnly(page.getValue()) || registryId(dialog.getKey(), page.getKey()) == null) continue;
                     String problem = DialogPackets.refusal(page.getValue());
                     if (problem == null) readable.put(page.getKey(), page.getValue());
-                    else log.warning("Leaving " + dialog.getKey() + " " + page.getKey() + " out of " + PACK + ": the game will not read it (" + problem + ").");
+                    else log.warning(Messages.console("page-left-out", "dialog", dialog.getKey(), "page", page.getKey(), "pack", PACK, "error", problem));
                 }
                 for (Map.Entry<String, String> page : readable.entrySet()) {
                     String id = registryId(dialog.getKey(), page.getKey());
@@ -328,15 +329,14 @@ final class DrawnRegistry {
             for (Map.Entry<Path, String> entry : linked.entrySet()) changed |= writeIfDifferent(entry.getKey(), entry.getValue());
             changed |= removeOthers(folder, linked.keySet());
         } catch (IOException | RuntimeException e) {
-            log.warning("Could not write " + PACK + ": " + e.getMessage());
+            log.warning(Messages.console("datapack-not-written", "pack", PACK, "error", e.getMessage()));
             return;
         }
         if (changed) {
             System.setProperty(WRITTEN_THIS_RUN, "true");
             if (!told) {
                 told = true;
-                log.info("Drawn dialog pages were written to " + root + ". After the next restart their pages turn "
-                        + "without waiting for the server.");
+                log.info(Messages.console("pages-written", "folder", root));
             }
         }
     }

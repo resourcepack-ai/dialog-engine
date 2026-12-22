@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import ai.resourcepack.common.scheduler.Tasks;
 import ai.resourcepack.dialogs.api.ActionHandler;
 import ai.resourcepack.dialogs.api.DialogContext;
@@ -138,7 +139,6 @@ public final class Engine implements DialogEngineAPI {
     private List<String> problems = List.of();
 
     private Duration clickLifetime = Duration.ofMinutes(30);
-    private String validationFormat = "<red>{error}";
     private Defs.After defaultAfter = Defs.After.SEAMLESS;
 
     public Engine(JavaPlugin plugin) {
@@ -151,10 +151,10 @@ public final class Engine implements DialogEngineAPI {
 
     /** Reads config.yml and every dialog. Returns the problems found. */
     public List<String> load() {
+        Messages.load(plugin);
         plugin.reloadConfig();
         var cfg = plugin.getConfig();
         clickLifetime = Duration.ofMinutes(Math.max(1, cfg.getLong("click-lifetime-minutes", 30)));
-        validationFormat = cfg.getString("validation-format", "<red>{error}");
         closeDelay = Math.max(0, cfg.getLong("close-delay-ticks", 10));
         Defs.After configured = Defs.After.parse(cfg.getString("default-after", "seamless"));
         defaultAfter = configured == null ? Defs.After.SEAMLESS : configured;
@@ -176,7 +176,7 @@ public final class Engine implements DialogEngineAPI {
                     if (child.isDirectory()) {
                         String ns = child.getName().toLowerCase(Locale.ROOT);
                         if (!ns.matches("[a-z0-9_.\\-]+")) {
-                            loader.problems.add("dialogs/" + child.getName() + ": a folder name is a namespace (a-z, 0-9, _ . -)");
+                            loader.problems.add(Messages.line("problems.bad-folder", "name", child.getName()));
                             continue;
                         }
                         next.putAll(loader.loadFolder(ns, child));
@@ -257,8 +257,7 @@ public final class Engine implements DialogEngineAPI {
                 if (plugin.getServer().getPlayer(player.getUniqueId()) == player
                         && awaitingOthers.remove(player.getUniqueId())) {
                     if (joinOrder().waited(false)) {
-                        plugin.getLogger().info("No other plugin has sent a resource pack at join for a while,"
-                                + " so the drawn dialog pack is sent at once again.");
+                        plugin.getLogger().info(Messages.console("pack-no-wait"));
                     }
                     drawnPack.send(player);
                 }
@@ -323,12 +322,10 @@ public final class Engine implements DialogEngineAPI {
         if (drawnPack.sentTo(player)) {
             Tasks.on(plugin, player, () -> {
                 if (player.isOnline() && drawnPack.resend(player)) {
-                    plugin.getLogger().info("Another plugin sent " + player.getName() + " a resource pack after the drawn"
-                            + " dialog pack, so it was sent again, on top of it.");
+                    plugin.getLogger().info(Messages.console("pack-sent-again", "player", player.getName()));
                     Long joined = joinedAt.get(player.getUniqueId());
                     if (joined != null && System.currentTimeMillis() - joined < JOIN_WINDOW_MILLIS && joinOrder().sawLate()) {
-                        plugin.getLogger().info("From the next join on, the drawn dialog pack waits up to three seconds"
-                                + " for that plugin's pack and goes after it, so players get one loading screen, not two.");
+                        plugin.getLogger().info(Messages.console("pack-waits"));
                     }
                 }
             });
@@ -361,7 +358,7 @@ public final class Engine implements DialogEngineAPI {
             case "DECLINED" -> {
                 drawnPack.refused(player);
                 if (waitingForPack.remove(player.getUniqueId()) != null) {
-                    tell(player, message("pack-declined", "<red>This menu is drawn with a resource pack, and you declined it."));
+                    Messages.tell(player, "players.pack-declined");
                 }
             }
             default -> {
@@ -371,10 +368,9 @@ public final class Engine implements DialogEngineAPI {
                 raising.remove(player.getUniqueId());
                 drawnPack.refused(player);
                 if (waitingForPack.remove(player.getUniqueId()) != null) {
-                    tell(player, message("pack-failed", "<red>This menu's resource pack could not be loaded."));
+                    Messages.tell(player, "players.pack-failed");
                     if (player.hasPermission("dialogengine.pack.notify")) {
-                        tell(player, "<gray>Players download it from <white>" + Text.MM.escapeTags(drawnPack.url())
-                                + "</white>. If that is not this server's address, set <white>pack.public-host</white> in Dialog Engine's config.yml.");
+                        Messages.tell(player, "players.pack-failed-staff", "url", drawnPack.url());
                     }
                 }
             }
@@ -393,7 +389,7 @@ public final class Engine implements DialogEngineAPI {
             try {
                 yaml.load(file);
             } catch (Exception e) {
-                loader.problems.add("dialogs/" + file.getName() + ": " + String.valueOf(e.getMessage()).split("\n")[0]);
+                loader.problems.add(Messages.line("problems.file-not-read", "file", file.getName(), "error", String.valueOf(e.getMessage()).split("\n")[0]));
                 continue;
             }
             for (String key : yaml.getKeys(false)) {
@@ -443,11 +439,7 @@ public final class Engine implements DialogEngineAPI {
     }
 
     public String validationFormat() {
-        return validationFormat;
-    }
-
-    public String message(String key, String fallback) {
-        return plugin.getConfig().getString("messages." + key, fallback);
+        return Messages.get("players.validation-format");
     }
 
     public void warnOnce(String message) {
@@ -715,8 +707,8 @@ public final class Engine implements DialogEngineAPI {
             drawn.retire(player);
             return true;
         } catch (RuntimeException e) {
-            plugin.getLogger().log(Level.WARNING, "Could not show " + def.id() + " to " + player.getName() + ": " + e.getMessage(), e);
-            Platform.send(player, Text.MM.deserialize(message("broken", "<red>That dialog could not be shown. The console says why.")));
+            plugin.getLogger().log(Level.WARNING, Messages.console("dialog-not-shown", "dialog", def.id(), "player", player.getName(), "error", e.getMessage()), e);
+            Messages.tell(player, "players.broken");
             return false;
         }
     }
@@ -739,7 +731,7 @@ public final class Engine implements DialogEngineAPI {
         });
         if (raise) raising.add(player.getUniqueId());
         if (drawnPack.send(player)) {
-            tell(player, message("pack-loading", "<gray>Loading this menu's resource pack..."));
+            Messages.tell(player, "players.pack-loading");
             return true;
         }
         raising.remove(player.getUniqueId());
@@ -767,11 +759,11 @@ public final class Engine implements DialogEngineAPI {
         DialogDef def = dialogs.get(id);
         if (def == null && drawn.has(id)) def = drawn.get(id).map(DrawnDialogs.Drawn::def).orElse(null);
         if (def == null) {
-            Platform.send(player, Text.MM.deserialize(message("unknown-dialog", "<red>There is no dialog called {id}.").replace("{id}", Text.MM.escapeTags(id))));
+            Messages.tell(player, "players.unknown-dialog", "id", id);
             return false;
         }
         if (def.permission() != null && !player.hasPermission(def.permission())) {
-            Platform.send(player, Text.MM.deserialize(message("no-permission", "<red>You can't open that.")));
+            Messages.tell(player, "players.no-permission");
             return false;
         }
         Session s = previous == null
@@ -818,7 +810,7 @@ public final class Engine implements DialogEngineAPI {
         Scope drawnScope = new Scope(this, player, def.id(), session.values, session.untrusted, null, null);
         if (alias != null && !row.isEmpty()) drawnScope = drawnScope.withRow(alias, row);
         if ((button.permission() != null && !player.hasPermission(button.permission())) || !Conditions.test(button.condition(), drawnScope)) {
-            Platform.send(player, Text.MM.deserialize(message("no-permission", "<red>You can't do that.")));
+            Messages.tell(player, "players.no-permission");
             answer(player, sentAs, DialogCloseEvent.Reason.BUTTON, button.id());
             return;
         }
@@ -906,19 +898,18 @@ public final class Engine implements DialogEngineAPI {
         if (label.isBlank()) label = in.key();
         String custom = in.error();
         if (in.required() && v.isBlank()) {
-            return custom != null ? custom : message("required", "{label} can't be empty.").replace("{label}", label);
+            return custom != null ? custom : Messages.get("players.required", "label", Messages.markup(label));
         }
         if (!v.isBlank() && in.minLength() > 0 && v.length() < in.minLength()) {
-            return custom != null ? custom : message("too-short", "{label} needs at least {min} characters.")
-                    .replace("{label}", label).replace("{min}", String.valueOf(in.minLength()));
+            return custom != null ? custom : Messages.get("players.too-short", "label", Messages.markup(label), "min", in.minLength());
         }
         if (!v.isBlank() && in.pattern() != null) {
             try {
                 if (!Pattern.compile(in.pattern()).matcher(v).matches()) {
-                    return custom != null ? custom : message("invalid", "{label} isn't valid.").replace("{label}", label);
+                    return custom != null ? custom : Messages.get("players.invalid", "label", Messages.markup(label));
                 }
             } catch (PatternSyntaxException e) {
-                warnOnce(def.id() + " input " + in.key() + " has a bad pattern: " + e.getDescription());
+                warnOnce(Messages.console("bad-pattern", "dialog", def.id(), "input", in.key(), "error", e.getDescription()));
             }
         }
         return null;
@@ -938,7 +929,7 @@ public final class Engine implements DialogEngineAPI {
                     String v = r.value().getValue().resolve(viewer, context, key.substring(prefix.length()));
                     if (v != null) return v;
                 } catch (RuntimeException e) {
-                    warnOnce("Placeholder " + key + " from " + r.owner().getName() + " threw " + e);
+                    warnOnce(Messages.console("placeholder-threw", "name", key, "plugin", r.owner().getName(), "error", e));
                 }
             }
         }
@@ -954,13 +945,13 @@ public final class Engine implements DialogEngineAPI {
                 List<Map<String, String>> rows = provider.value().rows(scope.viewer, scope);
                 return rows == null ? List.of() : rows;
             } catch (RuntimeException e) {
-                warnOnce("List " + list + " from " + provider.owner().getName() + " threw " + e);
+                warnOnce(Messages.console("list-threw", "list", list, "plugin", provider.owner().getName(), "error", e));
                 return List.of();
             }
         }
         List<Map<String, String>> builtIn = BuiltInLists.rows(list, scope);
         if (builtIn != null) return builtIn;
-        warnOnce(scope.dialogId + " repeats over a list called " + list + ", which nothing provides");
+        warnOnce(Messages.console("no-such-list", "dialog", scope.dialogId, "list", list));
         return List.of();
     }
 
@@ -980,7 +971,7 @@ public final class Engine implements DialogEngineAPI {
             org.bukkit.inventory.ItemStack stack = provider.value().item(scope.viewer, scope, argument);
             return stack == null || stack.getType().isAir() ? null : stack.clone();
         } catch (RuntimeException e) {
-            warnOnce("Item " + name + " from " + provider.owner().getName() + " threw " + e);
+            warnOnce(Messages.console("item-threw", "name", name, "plugin", provider.owner().getName(), "error", e));
             return null;
         }
     }
@@ -1113,11 +1104,11 @@ public final class Engine implements DialogEngineAPI {
         try {
             changed = DrawnInstall.install(owner, ns, new File(drawn.folder(), ns).toPath());
         } catch (java.io.IOException e) {
-            plugin.getLogger().warning(owner.getName() + "'s drawn dialogs could not be installed: " + e.getMessage());
+            plugin.getLogger().warning(Messages.console("plugin-dialogs-failed", "plugin", owner.getName(), "error", e.getMessage()));
             return false;
         }
         if (changed) {
-            plugin.getLogger().info("Installed " + owner.getName() + " " + owner.getDescription().getVersion() + "'s drawn dialogs into drawn/" + ns + "/.");
+            plugin.getLogger().info(Messages.console("plugin-dialogs-installed", "plugin", owner.getName(), "version", owner.getDescription().getVersion(), "namespace", ns));
             reload();
         }
         return changed;

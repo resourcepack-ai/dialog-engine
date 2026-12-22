@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.drawn;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import ai.resourcepack.dialogruntime.DialogPlaceholders;
 import ai.resourcepack.dialogs.core.Engine;
 import ai.resourcepack.dialogs.core.edit.EditWire;
@@ -76,7 +77,7 @@ public final class DrawnFiles {
         Path yml = dir.resolve(SOURCE);
         if (Files.isRegularFile(yml)) {
             Object loaded = yaml().load(Files.readString(yml, StandardCharsets.UTF_8));
-            if (!(loaded instanceof Map<?, ?> map)) throw new IOException(SOURCE + " is not a YAML map");
+            if (!(loaded instanceof Map<?, ?> map)) throw new IOException(Messages.line("problems.not-a-map", "file", SOURCE));
             return (Map<String, Object>) map;
         }
         Path json = dir.resolve("spec.json");
@@ -139,16 +140,16 @@ public final class DrawnFiles {
         Map<String, Object> source = writeSource ? pull.dialog.spec : read(dir);
         List<String> invented = invented(GSON.toJsonTree(pull.dialog.built), commands(source));
         if (!invented.isEmpty()) {
-            throw new IOException("the drawing runs a command " + SOURCE + " does not have: " + invented.get(0));
+            throw new IOException(Messages.line("problems.drawing-new-command", "file", SOURCE, "command", invented.get(0)));
         }
         Path pack = dir.resolve("pack");
         Map<Path, byte[]> files = new LinkedHashMap<>();
         for (EditWire.File f : pull.files == null ? List.<EditWire.File>of() : pull.files) {
             if (f.path == null || !f.path.startsWith("pack/") || !f.path.matches("[A-Za-z0-9._/\\-]+") || f.path.contains("..")) {
-                throw new IOException("refused a file outside the dialog's pack: " + f.path);
+                throw new IOException(Messages.line("problems.drawing-outside", "path", f.path));
             }
             Path target = dir.resolve(f.path).normalize();
-            if (!target.startsWith(pack)) throw new IOException("refused " + f.path);
+            if (!target.startsWith(pack)) throw new IOException(Messages.line("problems.drawing-refused", "path", f.path));
             files.put(target, "base64".equals(f.encoding)
                     ? Base64.getDecoder().decode(f.content)
                     : f.content.getBytes(StandardCharsets.UTF_8));

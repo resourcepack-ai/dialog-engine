@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.command;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import ai.resourcepack.common.scheduler.Tasks;
 import ai.resourcepack.dialogs.core.Engine;
 import ai.resourcepack.dialogs.core.Session;
@@ -54,15 +55,17 @@ public final class AdminCommand implements TabExecutor {
         this.engine = engine;
     }
 
-    private void say(CommandSender to, String mini) {
-        Platform.send(to, Text.MM.deserialize("<#3670f8>Dialog Engine</#3670f8> <dark_gray>»</dark_gray> <gray>" + mini));
+    /** A dialog as {@code /de list} names it. */
+    private static String listed(String dialog, String command, boolean drawn) {
+        if (command == null) return Messages.get(drawn ? "commands.list-drawn" : "commands.list-dialog", "dialog", dialog);
+        return Messages.get(drawn ? "commands.list-drawn-command" : "commands.list-dialog-command", "dialog", dialog, "command", command);
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String sub = args.length == 0 ? "help" : args[0].toLowerCase(Locale.ROOT);
         if (SUBCOMMANDS.contains(sub) && !sender.hasPermission(permissionFor(sub))) {
-            say(sender, "<red>You need " + permissionFor(sub) + " for that.");
+            Messages.tell(sender, "commands.no-permission", "permission", permissionFor(sub));
             return true;
         }
         if (GLOBAL.contains(sub) && !Tasks.global()) {
@@ -76,15 +79,15 @@ public final class AdminCommand implements TabExecutor {
                 engine.drawn.notifyNext(sender);
                 engine.reload();
                 List<String> problems = engine.problems();
-                say(sender, "Loaded <white>" + engine.ids().size() + "</white> dialogs"
-                        + (problems.isEmpty() ? "." : ", with <yellow>" + problems.size() + "</yellow> problems:"));
-                for (String p : problems) Platform.send(sender, Text.MM.deserialize("<yellow> - </yellow><gray>" + Text.MM.escapeTags(p)));
+                if (problems.isEmpty()) Messages.tell(sender, "commands.loaded", "count", engine.ids().size());
+                else Messages.tell(sender, "commands.loaded-with-problems", "count", engine.ids().size(), "problems", problems.size());
+                for (String p : problems) Messages.tell(sender, "commands.problem", "problem", p);
                 int stale = engine.drawn.staleCount();
-                if (stale > 0) say(sender, "Redrawing <white>" + stale + "</white> drawn dialog" + (stale == 1 ? "" : "s") + " edited by hand...");
+                if (stale > 0) Messages.tell(sender, "commands.redrawing", "count", stale);
             }
             case "edit" -> {
                 if (args.length < 2) {
-                    say(sender, "/de edit <namespace:id> <dark_gray>·</dark_gray> opens it in the dialog editor in your browser; a name that is not there yet is made.");
+                    Messages.tell(sender, "commands.edit-usage");
                     return true;
                 }
                 String id = args[1].toLowerCase(Locale.ROOT);
@@ -93,94 +96,92 @@ public final class AdminCommand implements TabExecutor {
             }
             case "pack" -> {
                 if (!engine.drawnPack.present()) {
-                    say(sender, "There is no drawn dialog yet, so no pack. <white>/de edit server:shop</white> draws one.");
+                    Messages.tell(sender, "commands.no-pack");
                     return true;
                 }
                 try {
                     java.io.File out = engine.drawnPack.export();
-                    say(sender, "Wrote the drawn dialog pack to <white>plugins/DialogEngine/" + out.getName()
-                            + "</white>. Players download it from <white>" + Text.MM.escapeTags(engine.drawnPack.url()) + "</white>.");
+                    Messages.tell(sender, "commands.pack-written", "file", out.getName(), "url", engine.drawnPack.url());
                 } catch (java.io.IOException e) {
-                    say(sender, "<red>Could not write it: " + Text.MM.escapeTags(String.valueOf(e.getMessage())));
+                    Messages.tell(sender, "commands.pack-not-written", "error", e.getMessage());
                 }
             }
             case "item" -> {
                 if (!(sender instanceof Player player)) {
-                    say(sender, "Hold the item and type it in game: /de item says how a drawn dialog's item slot draws it.");
+                    Messages.tell(sender, "commands.item-usage");
                     return true;
                 }
                 // Typed by the player, so on their own region on Folia, which owns their inventory.
                 var e = engine.drawnPack.explainItem(player.getInventory().getItemInMainHand());
-                say(sender, (e.drawn() ? "<green>" : "<yellow>") + Text.MM.escapeTags(e.verdict()));
+                Messages.tell(sender, e.drawn() ? "commands.item-drawn" : "commands.item-not-drawn", "verdict", e.verdict());
                 for (String step : e.steps()) {
-                    Platform.send(sender, Text.MM.deserialize("<dark_gray> - </dark_gray><gray>" + Text.MM.escapeTags(step)));
+                    Messages.tell(sender, "commands.item-step", "step", step);
                 }
                 if (!e.drawn() && !e.steps().isEmpty()) {
-                    Platform.send(sender, Text.MM.deserialize(
-                            "<gray>A pack in <white>plugins/DialogEngine/item-packs/</white> is read before every other: put the one your players get there."));
+                    Messages.tell(sender, "commands.item-hint");
                 }
             }
             case "list" -> {
                 Map<String, List<String>> byNamespace = new LinkedHashMap<>();
                 for (DialogDef d : engine.all().values()) {
-                    byNamespace.computeIfAbsent(d.namespace(), k -> new ArrayList<>()).add(d.id().substring(d.id().indexOf(':') + 1)
-                            + (d.command() != null ? " <dark_gray>(/" + d.command() + ")</dark_gray>" : ""));
+                    byNamespace.computeIfAbsent(d.namespace(), k -> new ArrayList<>())
+                            .add(listed(d.id().substring(d.id().indexOf(':') + 1), d.command(), false));
                 }
                 for (String id : engine.drawn.ids()) {
                     String cmd = engine.drawn.get(id).map(DrawnDialogs.Drawn::command).orElse(null);
-                    byNamespace.computeIfAbsent(id.substring(0, id.indexOf(':')), k -> new ArrayList<>()).add(id.substring(id.indexOf(':') + 1)
-                            + " <#3670f8>(drawn)</#3670f8>" + (cmd != null ? " <dark_gray>(/" + cmd + ")</dark_gray>" : ""));
+                    byNamespace.computeIfAbsent(id.substring(0, id.indexOf(':')), k -> new ArrayList<>())
+                            .add(listed(id.substring(id.indexOf(':') + 1), cmd, true));
                 }
-                say(sender, "<white>" + engine.ids().size() + "</white> dialogs:");
-                byNamespace.forEach((ns, names) -> Platform.send(sender, Text.MM.deserialize(
-                        "<#3670f8>" + ns + "</#3670f8><dark_gray>:</dark_gray> <gray>" + String.join("<dark_gray>,</dark_gray> ", names))));
+                Messages.tell(sender, "commands.list", "count", engine.ids().size());
+                byNamespace.forEach((ns, names) -> Messages.tell(sender, "commands.list-line", "namespace", ns,
+                        "dialogs", Messages.markup(String.join(Messages.get("commands.list-separator"), names))));
             }
             case "var" -> {
                 if (args.length < 3) {
-                    say(sender, "/de var <setting> <value> [player] <dark_gray>·</dark_gray> sets a player's setting, as their own click on a drawn dialog would.");
+                    Messages.tell(sender, "commands.var-usage");
                     return true;
                 }
                 String name = args[1].toLowerCase(Locale.ROOT);
                 String value = args[2];
                 java.util.Set<String> offered = engine.drawn.declaredSettings().get(name);
                 if (offered == null) {
-                    say(sender, "<red>No drawn dialog has a setting called " + Text.MM.escapeTags(name) + ".");
+                    Messages.tell(sender, "commands.no-such-setting", "setting", name);
                     return true;
                 }
                 if (!offered.contains(value)) {
-                    say(sender, "<red>" + Text.MM.escapeTags(name) + " can be " + Text.MM.escapeTags(String.join(", ", offered)) + ".");
+                    Messages.tell(sender, "commands.setting-values", "setting", name, "values", String.join(", ", offered));
                     return true;
                 }
                 Player target = sender instanceof Player p ? p : null;
                 if (args.length >= 4) {
                     target = Bukkit.getPlayerExact(args[3]);
                     if (target == null) {
-                        say(sender, "<red>" + Text.MM.escapeTags(args[3]) + " is not online.");
+                        Messages.tell(sender, "commands.not-online", "player", args[3]);
                         return true;
                     }
                 }
                 if (target == null) {
-                    say(sender, "Say which player: /de var " + name + " " + Text.MM.escapeTags(value) + " <player>");
+                    Messages.tell(sender, "commands.var-which-player", "setting", name, "value", value);
                     return true;
                 }
                 if (target != sender && !sender.hasPermission(VAR_OTHERS)) {
-                    say(sender, "<red>You need " + VAR_OTHERS + " to change somebody else's setting.");
+                    Messages.tell(sender, "commands.no-permission-var-others", "permission", VAR_OTHERS);
                     return true;
                 }
                 Player to = target;
                 Tasks.now(engine.plugin(), to, () -> {
                     if (!engine.setSetting(to, name, value)) {
-                        say(sender, "<red>It could not be kept; the console says why.");
+                        Messages.tell(sender, "commands.setting-not-kept");
                         return;
                     }
                     // What they have open shows it at once, as their own click would.
                     if (engine.page(to).isPresent()) engine.refresh(to);
-                    say(sender, "Set <white>" + name + "</white> to <white>" + Text.MM.escapeTags(value) + "</white> for <white>" + to.getName() + "</white>.");
+                    Messages.tell(sender, "commands.setting-set", "setting", name, "value", value, "player", to.getName());
                 });
             }
             case "open" -> {
                 if (args.length < 2) {
-                    say(sender, "/de open <id>[.<page>] [player] [key=value ...]");
+                    Messages.tell(sender, "commands.open-usage");
                     return true;
                 }
                 String id = args[1].toLowerCase(Locale.ROOT);
@@ -193,25 +194,25 @@ public final class AdminCommand implements TabExecutor {
                     } else {
                         Player p = Bukkit.getPlayerExact(args[i]);
                         if (p == null) {
-                            say(sender, "<red>" + Text.MM.escapeTags(args[i]) + " is not online.");
+                            Messages.tell(sender, "commands.not-online", "player", args[i]);
                             return true;
                         }
                         target = p;
                     }
                 }
                 if (target == null) {
-                    say(sender, "Say which player: /de open " + id + " <player>");
+                    Messages.tell(sender, "commands.open-which-player", "dialog", id);
                     return true;
                 }
                 if (target != sender && !sender.hasPermission(OPEN_OTHERS)) {
-                    say(sender, "<red>You need " + OPEN_OTHERS + " to open a dialog on somebody else.");
+                    Messages.tell(sender, "commands.no-permission-open-others", "permission", OPEN_OTHERS);
                     return true;
                 }
                 // A drawn dialog, or one of its pages: shop:main.audio, or Studio's
                 // own studio:shop_main.audio, which is what RP Engine opens it by.
                 java.util.Optional<DrawnDialogs.Target> drawnTarget = engine.def(id) != null ? java.util.Optional.empty() : engine.drawn.target(id);
                 if (engine.def(id) == null && drawnTarget.isEmpty()) {
-                    say(sender, "<red>There is no dialog or page called " + Text.MM.escapeTags(id) + ". <gray>/de list");
+                    Messages.tell(sender, "commands.no-such-page", "dialog", id);
                     return true;
                 }
                 Player to = target;
@@ -220,54 +221,52 @@ public final class AdminCommand implements TabExecutor {
                 Tasks.now(engine.plugin(), to, () -> {
                     if (drawnTarget.isPresent()) {
                         DrawnDialogs.Target t = drawnTarget.get();
-                        if (!engine.drawn.open(to, t.id(), t.page(), values, values.keySet())) say(sender, "<red>It did not open; the console says why.");
+                        if (!engine.drawn.open(to, t.id(), t.page(), values, values.keySet())) Messages.tell(sender, "commands.did-not-open");
                         return;
                     }
                     // Typed by staff, but still typed: escape it where it is printed.
                     Session s = new Session(to.getUniqueId(), id, values, new HashSet<>(values.keySet()), null);
-                    if (!engine.show(to, s, false)) say(sender, "<red>It did not open (an event cancelled it, or it is broken).");
+                    if (!engine.show(to, s, false)) Messages.tell(sender, "commands.did-not-open-event");
                 });
             }
             case "info" -> {
                 if (args.length < 2) {
-                    say(sender, "/de info <id>");
+                    Messages.tell(sender, "commands.info-usage");
                     return true;
                 }
                 String key = args[1].toLowerCase(Locale.ROOT);
                 DialogDef d = engine.def(key);
                 if (d == null) d = engine.drawn.get(key).map(DrawnDialogs.Drawn::def).orElse(null);
                 if (d == null) {
-                    say(sender, "<red>No such dialog.");
+                    Messages.tell(sender, "commands.no-such-dialog");
                     return true;
                 }
-                say(sender, "<white>" + d.id() + "</white> from <white>" + Text.MM.escapeTags(d.source()) + "</white>");
-                Platform.send(sender, Text.MM.deserialize("<gray> type " + d.type().name().toLowerCase(Locale.ROOT)
-                        + ", " + d.buttons().size() + " buttons, " + d.inputs().size() + " inputs, " + d.body().size() + " body entries"
-                        + (d.command() != null ? ", /" + d.command() : "")
-                        + (d.permission() != null ? ", needs " + d.permission() : "")
-                        + (d.args().isEmpty() ? "" : ", args " + String.join(" ", d.args()))));
+                Messages.tell(sender, "commands.info", "dialog", d.id(), "source", d.source());
+                Messages.tell(sender, "commands.info-contents", "type", d.type().name().toLowerCase(Locale.ROOT),
+                        "buttons", d.buttons().size(), "inputs", d.inputs().size(), "body", d.body().size());
+                if (d.command() != null) Messages.tell(sender, "commands.info-command", "command", d.command());
+                if (d.permission() != null) Messages.tell(sender, "commands.info-permission", "permission", d.permission());
+                if (!d.args().isEmpty()) Messages.tell(sender, "commands.info-args", "args", String.join(" ", d.args()));
                 // A drawn dialog's pages, and whether they turn without the server (DrawnRegistry).
                 List<String> pages = engine.drawn.pages(d.id());
                 if (pages.size() > 1) {
-                    Platform.send(sender, Text.MM.deserialize("<gray> " + pages.size() + " pages; "
-                            + (engine.drawn.pagesTurnInstantly(d.id())
-                            ? "they turn instantly, without waiting for the server"
-                            : "they wait for the server. After a restart the ones with nothing per-player in them turn instantly")));
+                    Messages.tell(sender, engine.drawn.pagesTurnInstantly(d.id()) ? "commands.info-pages-instant" : "commands.info-pages",
+                            "count", pages.size());
                 }
             }
             default -> {
                 List<String> usable = new ArrayList<>();
                 for (String s : SUBCOMMANDS) {
                     if (!sender.hasPermission(permissionFor(s))) continue;
-                    usable.add("<white>" + switch (s) {
-                        case "open" -> sender.hasPermission(OPEN_OTHERS) ? "/de open <id>[.<page>] [player] [key=value]" : "/de open <id>[.<page>] [key=value]";
-                        case "var" -> sender.hasPermission(VAR_OTHERS) ? "/de var <setting> <value> [player]" : "/de var <setting> <value>";
-                        case "info", "edit" -> "/de " + s + " <id>";
-                        default -> "/de " + s;
-                    } + "</white>");
+                    String help = switch (s) {
+                        case "open" -> sender.hasPermission(OPEN_OTHERS) ? "open-others" : "open";
+                        case "var" -> sender.hasPermission(VAR_OTHERS) ? "var-others" : "var";
+                        default -> s;
+                    };
+                    usable.add(Messages.get("help." + help));
                 }
-                if (usable.isEmpty()) say(sender, "<red>You don't have permission to use Dialog Engine's commands.");
-                else say(sender, String.join(" <dark_gray>·</dark_gray> ", usable));
+                if (usable.isEmpty()) Messages.tell(sender, "commands.no-permission-at-all");
+                else Messages.tell(sender, "commands.help", "commands", Messages.markup(String.join(Messages.get("commands.help-separator"), usable)));
             }
         }
         return true;

@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.placeholder;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -32,7 +33,7 @@ public final class Conditions {
             if (p.pos < p.tokens.size()) throw new IllegalArgumentException("unexpected '" + p.tokens.get(p.pos) + "'");
             return result;
         } catch (RuntimeException e) {
-            if (scope.engine != null) scope.engine.warnOnce("Bad condition '" + expression + "' in " + scope.dialogId + ": " + e.getMessage());
+            if (scope.engine != null) scope.engine.warnOnce(Messages.console("bad-condition", "expression", expression, "dialog", scope.dialogId, "error", e.getMessage()));
             return false;
         }
     }

@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.drawn;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import ai.resourcepack.dialogruntime.DialogHiddenButton;
 import ai.resourcepack.dialogruntime.DialogShaderRevision;
 import ai.resourcepack.common.host.PackUploader;
@@ -141,8 +142,7 @@ public final class DrawnPack {
 
             @Override
             public void say(Player player, String line) {
-                Engine.tell(player, "<#3670f8>Dialog Engine</#3670f8> <dark_gray>»</dark_gray> <gray>"
-                        + Text.MM.escapeTags(line));
+                Messages.tell(player, "commands.shaders", "line", line);
             }
         });
         return shaders;
@@ -219,10 +219,10 @@ public final class DrawnPack {
         Tasks.async(engine.plugin(), () -> {
             ServerPack.Result result = ServerPack.fetch(url, sha1, own, agent);
             switch (result.outcome()) {
-                case DOWNLOADED -> log.info("Downloaded the pack server.properties sends, to draw its items in item slots."
-                        + (result.message() != null ? " Note: " + result.message() + "." : ""));
-                case FAILED -> log.warning("Could not download the pack server.properties sends, to draw its items in item slots: "
-                        + result.message() + ". Put the zip in " + engine.plugin().getDataFolder().getName() + "/item-packs/ instead.");
+                case DOWNLOADED -> log.info(result.message() == null ? Messages.console("server-pack-read")
+                        : Messages.console("server-pack-read-note", "note", result.message()));
+                case FAILED -> log.warning(Messages.console("server-pack-failed", "error", result.message(),
+                        "folder", engine.plugin().getDataFolder().getName()));
                 default -> {
                     // Nothing new to say.
                 }
@@ -283,7 +283,7 @@ public final class DrawnPack {
     /** A pack as the console and {@code /de item} name it: the server.properties copy, or where it is under plugins/. */
     private String label(Path pack) {
         Path server = serverPack();
-        if (server != null && pack.equals(server)) return "the server.properties pack";
+        if (server != null && pack.equals(server)) return Messages.line("items.server-pack");
         Path plugins = engine.plugin().getDataFolder().toPath().getParent();
         try {
             if (plugins != null && pack.startsWith(plugins)) return plugins.relativize(pack).toString().replace('\\', '/');
@@ -296,7 +296,7 @@ public final class DrawnPack {
     /** Up to five packs by name, and how many more: a console line, not a listing. */
     private static String few(List<String> packs) {
         if (packs.size() <= 5) return String.join(", ", packs);
-        return String.join(", ", packs.subList(0, 5)) + " and " + (packs.size() - 5) + " more";
+        return Messages.line("items.packs-and-more", "packs", String.join(", ", packs.subList(0, 5)), "count", packs.size() - 5);
     }
 
     /** Why a live item slot draws this stack as it does: {@code /de item}. */
@@ -305,7 +305,7 @@ public final class DrawnPack {
         // Off, a build leaves the pictures empty: say so, rather than what an empty index would.
         if (itemPicturesOn() || e.drawn() || e.steps().isEmpty()) return e;
         return new ItemPictures.Explanation(false,
-                "Question mark: pack.item-pictures is false in config.yml, so other plugins' items are not drawn.", e.steps().subList(0, 1));
+                Messages.line("items.pictures-off"), e.steps().subList(0, 1));
     }
 
     /** Every other plugin's data folder. */
@@ -332,20 +332,16 @@ public final class DrawnPack {
         try {
             ItemPictures.Built built = pictures.build(files, packs, engine.plugin().getLogger(), this::label);
             if (built.found() > 0) {
-                engine.plugin().getLogger().info("Drawn dialogs show " + built.drawn() + " items from other packs in item slots"
-                        + (built.drawn() < built.found() ? " (" + (built.found() - built.drawn()) + " more did not fit)" : "")
-                        + ", read from " + built.packs().size() + " pack" + (built.packs().size() == 1 ? "" : "s")
-                        + ": " + few(built.packs()) + ". /de item, holding an item, says how it is drawn.");
+                int left = built.found() - built.drawn();
+                engine.plugin().getLogger().info(Messages.console(left > 0 ? "item-pictures-some" : "item-pictures", "count", built.drawn(),
+                        "left", left, "packs", built.packs().size(), "names", few(built.packs())));
             } else {
                 // Said, because the result is otherwise only a question mark in a slot.
-                engine.plugin().getLogger().info("Drawn dialogs found no custom item pictures to show in item slots ("
-                        + (built.packs().isEmpty() ? "no resource pack in item-packs/, from server.properties or in other plugins' folders"
-                                : "read " + few(built.packs()) + ", none with a flat item")
-                        + "). Put the pack your players get in " + engine.plugin().getDataFolder().getName()
-                        + "/item-packs/ to show its items; /de item, holding one, says why it is a question mark.");
+                engine.plugin().getLogger().info(Messages.console(built.packs().isEmpty() ? "item-pictures-no-packs" : "item-pictures-none",
+                        "names", few(built.packs()), "folder", engine.plugin().getDataFolder().getName()));
             }
         } catch (RuntimeException | LinkageError e) {
-            engine.plugin().getLogger().warning("Could not draw other plugins' items for drawn dialogs: " + e);
+            engine.plugin().getLogger().warning(Messages.console("item-pictures-failed", "error", e));
         }
     }
 
@@ -444,7 +440,7 @@ public final class DrawnPack {
                             files.merge(name, bytes, (had, mine) -> combine(name, had, mine));
                         }
                     } catch (IOException | RuntimeException e) {
-                        engine.plugin().getLogger().warning("Drawn dialog pack " + ns.getName() + "/" + dir.getName() + " could not be read: " + e.getMessage());
+                        engine.plugin().getLogger().warning(Messages.console("drawn-not-read", "folder", ns.getName() + "/" + dir.getName(), "error", e.getMessage()));
                     }
                 }
             }
@@ -542,7 +538,7 @@ public final class DrawnPack {
         } catch (Exception e) {
             zip = null;
             sha1 = null;
-            engine.plugin().getLogger().warning("Could not build the drawn dialog pack: " + e.getMessage());
+            engine.plugin().getLogger().warning(Messages.console("pack-not-built", "error", e.getMessage()));
         }
         if (uploading()) {
             upload();
@@ -590,7 +586,7 @@ public final class DrawnPack {
             hosted = sum;
             if (wasFailing) {
                 failed = null;
-                engine.plugin().getLogger().info("The drawn dialog pack is on packs.resourcepack.ai now: players are sent it from there.");
+                engine.plugin().getLogger().info(Messages.console("pack-uploaded"));
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -599,9 +595,7 @@ public final class DrawnPack {
             if (sum.equals(hosted)) return; // There for weeks yet; the next touch is soon enough.
             if (!sum.equals(failed)) {
                 failed = sum;
-                engine.plugin().getLogger().warning("Could not put the drawn dialog pack on packs.resourcepack.ai (" + e.getMessage()
-                        + "), so this server serves it on port " + cfg().getInt("port", 8165) + " meanwhile. The upload is tried again every "
-                        + PackUploader.TOUCH_HOURS + " hours.");
+                engine.plugin().getLogger().warning(Messages.console("pack-not-uploaded", "error", e.getMessage(), "port", cfg().getInt("port", 8165), "hours", PackUploader.TOUCH_HOURS));
             }
         }
         if (!sum.equals(sha1)) return;
@@ -711,15 +705,13 @@ public final class DrawnPack {
             acceptor.start();
             servedPort = port;
             servedBind = bind;
-            engine.plugin().getLogger().info("Serving the drawn dialog pack on port " + port + " as " + url());
+            engine.plugin().getLogger().info(Messages.console("pack-served", "port", port, "url", url()));
             if (cfg().getString("public-host", "").isBlank() && Bukkit.getIp().isBlank()) {
-                engine.plugin().getLogger().warning("pack.public-host is blank, so players are sent 127.0.0.1, which only works for a player on this "
-                        + "machine. Set public-host, or set pack.host to upload.");
+                engine.plugin().getLogger().warning(Messages.console("pack-no-public-host"));
             }
         } catch (IOException | RuntimeException e) {
             server = null;
-            engine.plugin().getLogger().warning("Could not serve the drawn dialog pack on port " + port + ": " + e.getMessage()
-                    + ". Set pack.port, or pack.url to a pack you host yourself.");
+            engine.plugin().getLogger().warning(Messages.console("pack-not-served", "port", port, "error", e.getMessage()));
         }
     }
 
@@ -883,7 +875,7 @@ public final class DrawnPack {
             String prompt = Platform.legacy(Text.MM.deserialize(cfg().getString("prompt", "<gray>This server's menus are drawn with a small resource pack.")));
             player.addResourcePack(PACK_ID, url(), HexFormat.of().parseHex(sha1), prompt, cfg().getBoolean("required", false));
         } catch (RuntimeException e) {
-            engine.plugin().getLogger().warning("Could not send the drawn dialog pack to " + player.getName() + ": " + e.getMessage());
+            engine.plugin().getLogger().warning(Messages.console("pack-not-sent", "player", player.getName(), "error", e.getMessage()));
             offered.remove(player.getUniqueId());
             return false;
         }

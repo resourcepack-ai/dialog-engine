@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.drawn;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import org.bukkit.plugin.Plugin;
 
 import java.io.IOException;
@@ -64,7 +65,7 @@ public final class DrawnInstall {
         String prefix = "drawn/" + namespace + "/";
         Map<String, List<String>> dialogs = new TreeMap<>();
         try (InputStream list = owner.getResource(prefix + "files.txt")) {
-            if (list == null) throw new IOException(owner.getName() + "'s jar has no " + prefix + "files.txt");
+            if (list == null) throw new IOException(Messages.line("problems.jar-no-list", "plugin", owner.getName(), "prefix", prefix));
             for (String line : new String(list.readAllBytes(), StandardCharsets.UTF_8).split("\\R")) {
                 String name = line.trim().replace('\\', '/');
                 int slash = name.indexOf('/');
@@ -81,8 +82,7 @@ public final class DrawnInstall {
             String installed = before.get(d.getKey());
             if (Files.isRegularFile(yml) && (installed == null || !installed.equals(hash(Files.readAllBytes(yml))))) {
                 // The owner's now: changed since it was installed, or made by them under this name.
-                owner.getLogger().info("Kept drawn/" + namespace + "/" + d.getKey() + "/ as it is: it was changed on this server."
-                        + " Delete the folder to take this version's.");
+                owner.getLogger().info(Messages.console("plugin-dialog-kept", "namespace", namespace, "name", d.getKey()));
                 if (installed != null) after.put(d.getKey(), installed);
                 continue;
             }
@@ -91,7 +91,7 @@ public final class DrawnInstall {
                 Path target = root.resolve(file).normalize();
                 if (!target.startsWith(dir)) continue;
                 try (InputStream in = owner.getResource(prefix + file)) {
-                    if (in == null) throw new IOException(owner.getName() + "'s jar lists " + prefix + file + " but has no such file");
+                    if (in == null) throw new IOException(Messages.line("problems.jar-no-file", "plugin", owner.getName(), "prefix", prefix, "file", file));
                     Files.createDirectories(target.getParent());
                     Path part = target.resolveSibling(target.getFileName() + ".part");
                     Files.copy(in, part, StandardCopyOption.REPLACE_EXISTING);

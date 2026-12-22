@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.yaml;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import ai.resourcepack.dialogs.core.click.Clicks;
 import ai.resourcepack.dialogs.core.placeholder.Text;
 import ai.resourcepack.dialogs.core.yaml.Defs.BodyDef;
@@ -73,7 +74,7 @@ public final class Loader {
                     DialogDef def = parse(id, namespace, where, section, file.getParentFile());
                     if (def == null) continue;
                     checkJson(where, def);
-                    if (out.containsKey(id)) problems.add(where + ": " + id + " is defined twice; the later one wins");
+                    if (out.containsKey(id)) problems.add(Messages.line("problems.defined-twice", "file", where, "dialog", id));
                     out.put(id, def);
                 }
             }
@@ -112,22 +113,21 @@ public final class Loader {
         }
         for (String text : texts) {
             String problem = Text.jsonProblem(text);
-            if (problem != null) problems.add(source + ": " + def.id() + " has text that looks like a JSON component but is not one ("
-                    + problem + "); it is shown as MiniMessage: " + (text.length() > 60 ? text.substring(0, 60) + "..." : text));
+            if (problem != null) problems.add(Messages.line("problems.bad-json-text", "file", source, "dialog", def.id(), "error", problem, "text", (text.length() > 60 ? text.substring(0, 60) + "..." : text)));
         }
     }
 
     public DialogDef parse(String id, String namespace, String source, ConfigurationSection s, File baseDir) {
         String name = id.substring(id.indexOf(':') + 1);
         if (!NAME.matcher(name).matches()) {
-            problems.add(source + ": '" + name + "' is not a usable dialog name (a-z, 0-9, _ . - only)");
+            problems.add(Messages.line("problems.bad-name", "file", source, "name", name));
             return null;
         }
         String json = null;
         if (s.isString("json")) {
             File f = baseDir == null ? null : new File(baseDir, s.getString("json"));
             if (f == null || !f.isFile()) {
-                problems.add(source + ": " + id + " names json file " + s.getString("json") + ", which is not there");
+                problems.add(Messages.line("problems.no-json-file", "file", source, "dialog", id, "json", s.getString("json")));
                 return null;
             }
             json = f.getPath();
@@ -196,7 +196,7 @@ public final class Loader {
         if (command != null) {
             command = command.toLowerCase(Locale.ROOT).replaceFirst("^/", "");
             if (!COMMAND.matcher(command).matches()) {
-                problems.add(source + ": " + id + " command '" + command + "' must be one word of a-z, 0-9, _ and -");
+                problems.add(Messages.line("problems.bad-command", "file", source, "dialog", id, "command", command));
                 command = null;
             }
         }
@@ -209,7 +209,7 @@ public final class Loader {
         Defs.After after = after(s.getString("after"), source, id);
         boolean pause = s.getBoolean("pause", false);
         if (pause && after == Defs.After.NONE) {
-            problems.add(source + ": " + id + " cannot pause with after: none (the game refuses it); pause is off");
+            problems.add(Messages.line("problems.bad-pause", "file", source, "dialog", id));
             pause = false;
         }
         // Seamless is none on the wire, which the game will not pause under. Not
@@ -254,15 +254,13 @@ public final class Loader {
                                String source, String id) {
         if (!s.getBoolean("hide-button", false)) return false;
         if (json != null) {
-            problems.add(source + ": " + id + " hide-button does nothing on a json: dialog, whose buttons are the file's;"
-                    + " give the button an empty label and a width of " + DialogHiddenButton.WIDTH + " there instead");
+            problems.add(Messages.line("problems.hide-button-json", "file", source, "dialog", id, "width", DialogHiddenButton.WIDTH));
             return false;
         }
         int count = buttons.size() + (exit != null ? 1 : 0);
         if (type == Type.LINKS || type == Type.CONFIRMATION || type == Type.MULTI_ACTION || count > 1
                 || buttons.stream().anyMatch(b -> b.forEach() != null)) {
-            problems.add(source + ": " + id + " hide-button hides a notice's one button at the bottom, and this dialog"
-                    + " has more than one, so they all show. Keep one button (or none).");
+            problems.add(Messages.line("problems.hide-button-many", "file", source, "dialog", id));
             return false;
         }
         return true;
@@ -291,7 +289,7 @@ public final class Loader {
             case "launcher" -> new Defs.QuickAction(true, label);
             case "false", "no", "off", "" -> null;
             default -> {
-                problems.add(source + ": " + id + " quick-action '" + mode + "' is not direct or launcher; it is direct");
+                problems.add(Messages.line("problems.bad-quick-action", "file", source, "dialog", id, "value", mode));
                 yield new Defs.QuickAction(false, label);
             }
         };
@@ -312,7 +310,7 @@ public final class Loader {
             case "multi_action", "multi", "menu" -> Type.MULTI_ACTION;
             case "links", "server_links" -> Type.LINKS;
             default -> {
-                problems.add(source + ": " + id + " has unknown type '" + raw + "'; using auto");
+                problems.add(Messages.line("problems.bad-type", "file", source, "dialog", id, "value", raw));
                 yield Type.AUTO;
             }
         };
@@ -322,7 +320,7 @@ public final class Loader {
         if (raw == null) return defaultAfter;
         Defs.After after = Defs.After.parse(raw);
         if (after == null) {
-            problems.add(source + ": " + id + " has unknown after '" + raw + "'");
+            problems.add(Messages.line("problems.bad-after", "file", source, "dialog", id, "value", raw));
             return defaultAfter;
         }
         return after;
@@ -344,7 +342,7 @@ public final class Loader {
         if (b.getBoolean("back", false)) actions.add("[back]");
         int width = b.getInt("width", 150);
         if (width < 1 || width > 1024) {
-            problems.add(source + ": " + id + " button width must be 1-1024");
+            problems.add(Messages.line("problems.bad-width", "file", source, "dialog", id));
             width = Math.max(1, Math.min(1024, width));
         }
         return new ButtonDef(
@@ -394,7 +392,7 @@ public final class Loader {
         }
         String text = joined(b, "text");
         if (text == null) {
-            problems.add(source + ": " + id + " has a body entry with neither text: nor item:");
+            problems.add(Messages.line("problems.empty-body", "file", source, "dialog", id));
             return null;
         }
         return new BodyDef(BodyKind.TEXT, text, clamp(b.getInt("width", 200), 1, 1024), null, null, null, List.of(), null, Defs.ModelData.NONE,
@@ -404,11 +402,11 @@ public final class Loader {
     private InputDef input(ConfigurationSection in, String source, String id) {
         String key = in.getString("key", in.getString("id"));
         if (key == null || !key.matches("[A-Za-z0-9_]+")) {
-            problems.add(source + ": " + id + " has an input without a usable key (letters, digits and _)");
+            problems.add(Messages.line("problems.input-no-key", "file", source, "dialog", id));
             return null;
         }
         if (key.equalsIgnoreCase(Clicks.TOKEN)) {
-            problems.add(source + ": " + id + " has an input called " + key + ", which Dialog Engine keeps for itself");
+            problems.add(Messages.line("problems.input-reserved", "file", source, "dialog", id, "input", key));
             return null;
         }
         String rawType = in.getString("type", "text").toLowerCase(Locale.ROOT).replace('-', '_');
@@ -418,7 +416,7 @@ public final class Loader {
             case "toggle", "bool", "boolean", "checkbox", "switch" -> InputKind.TOGGLE;
             case "slider", "number", "range", "number_range" -> InputKind.SLIDER;
             default -> {
-                problems.add(source + ": " + id + " input " + key + " has unknown type '" + rawType + "'; using text");
+                problems.add(Messages.line("problems.input-bad-type", "file", source, "dialog", id, "input", key, "value", rawType));
                 yield InputKind.TEXT;
             }
         };
@@ -429,7 +427,7 @@ public final class Loader {
             ConfigurationSection o = in.getConfigurationSection("options");
             optionsForEach = forEach(o);
             template = new OptionDef(o.getString("id", "{row.id}"), o.getString("text", "{row.text}"), o.getString("initial"));
-            if (optionsForEach == null) problems.add(source + ": " + id + " input " + key + " options need for-each: or a list");
+            if (optionsForEach == null) problems.add(Messages.line("problems.input-bad-options", "file", source, "dialog", id, "input", key));
         } else {
             for (Object raw : in.getList("options", List.of())) {
                 if (raw instanceof Map<?, ?> m) {
@@ -447,14 +445,14 @@ public final class Loader {
                 }
             }
             if (kind == InputKind.OPTIONS && options.isEmpty()) {
-                problems.add(source + ": " + id + " input " + key + " has no options");
+                problems.add(Messages.line("problems.input-no-options", "file", source, "dialog", id, "input", key));
                 return null;
             }
         }
         float min = (float) in.getDouble("min", 0);
         float max = (float) in.getDouble("max", 100);
         if (kind == InputKind.SLIDER && max <= min) {
-            problems.add(source + ": " + id + " input " + key + " needs max above min");
+            problems.add(Messages.line("problems.input-bad-range", "file", source, "dialog", id, "input", key));
             max = min + 1;
         }
         return new InputDef(

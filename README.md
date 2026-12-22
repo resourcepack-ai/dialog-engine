@@ -19,8 +19,11 @@ with players on a 1.21.6+ client.
 
 Download the jar from
 [SpigotMC](https://www.spigotmc.org/resources/139513/), drop it in
-`plugins/` and restart. The first start writes `config.yml`, the sample
-dialogs and `AI-GUIDE.md` into `plugins/DialogEngine/`.
+`plugins/` and restart. The first start writes `config.yml`, `messages.yml`,
+the sample dialogs and `AI-GUIDE.md` into `plugins/DialogEngine/`.
+
+`messages.yml` holds everything the plugin says, in chat and in the console, to
+translate or reword. An update adds its new lines and leaves yours alone.
 
 Two things talk to the internet, and both can be turned off in `config.yml`:
 `update-check` asks SpigotMC for the latest version, and `telemetry` sends an

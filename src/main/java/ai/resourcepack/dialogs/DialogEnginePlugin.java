@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import ai.resourcepack.dialogs.api.DialogEngine;
 import ai.resourcepack.dialogs.core.Engine;
 import ai.resourcepack.dialogs.core.command.AdminCommand;
@@ -46,10 +47,11 @@ public final class DialogEnginePlugin extends JavaPlugin implements Listener {
         ai.resourcepack.dialogruntime.DialogHost.configure(getLogger(), "",
                 ai.resourcepack.dialogs.core.drawn.DrawnRuntime::headsSupported,
                 () -> org.bukkit.attribute.Attribute.MAX_HEALTH);
+        Messages.load(this);
         engine = new Engine(this);
         String clicks = engine.listenForClicks();
         if (clicks == null) {
-            getLogger().severe("Dialog Engine needs Spigot or Paper 1.21.7 or newer (dialogs arrived in Minecraft 1.21.6). Disabling.");
+            getLogger().severe(Messages.console("server-too-old"));
             engine = null;
             getServer().getPluginManager().disablePlugin(this);
             return;
@@ -58,7 +60,7 @@ public final class DialogEnginePlugin extends JavaPlugin implements Listener {
         upgradeConfig();
         ai.resourcepack.common.banner.StartupBanner banner = ai.resourcepack.common.banner.StartupBanner.begin(this)
                 .name("Dialog Engine")
-                .tagline("Minecraft's dialog screens in YAML, with an API.")
+                .tagline(Messages.console("tagline"))
                 .docs("https://resourcepack.ai/docs/dialog-engine")
                 .link("Designer", "https://dialogbuilder.dev");
         if (updates != null) updates.stop();
@@ -66,11 +68,9 @@ public final class DialogEnginePlugin extends JavaPlugin implements Listener {
                 .name("Dialog Engine")
                 .permission("dialogengine.update")
                 .enabledWhen(() -> getConfig().getBoolean("update-check", true))
-                .player((player, update) -> Engine.tell(player, "<#3670f8>Dialog Engine</#3670f8> <dark_gray>»</dark_gray> "
-                                + "<gray><#3670f8>" + update.latest() + "</#3670f8> is out (you have "
-                                + update.running() + "). <#3670f8><u><click:open_url:'" + update.url()
-                                + "'><hover:show_text:'" + update.url() + "'>Update</hover></click></u></#3670f8> "
-                                + "<dark_gray>·</dark_gray> <#8c9eff><u><click:open_url:'" + ai.resourcepack.common.banner.StartupBanner.DISCORD
+                .player((player, update) -> Engine.tell(player, Messages.get("commands.update", "latest", update.latest(),
+                        "running", update.running(), "url", Messages.markup(update.url()))
+                                + " <dark_gray>·</dark_gray> <#8c9eff><u><click:open_url:'" + ai.resourcepack.common.banner.StartupBanner.DISCORD
                                 + "'><hover:show_text:'" + ai.resourcepack.common.banner.StartupBanner.DISCORD + "'>Discord</hover></click></u></#8c9eff>"));
         // Asked now, so the answer is usually back in time for the banner.
         banner.updates(updates);
@@ -126,19 +126,18 @@ public final class DialogEnginePlugin extends JavaPlugin implements Listener {
             de.setTabCompleter(admin);
         }
         getServer().getPluginManager().registerEvents(this, this);
-        banner.ok("Dialogs", engine.ids().size() + (engine.ids().size() == 1 ? " dialog" : " dialogs")
-                + ", shown through " + engine.route());
-        banner.ok("Clicks", clicks + "'s event");
+        banner.ok("Dialogs", Messages.console("dialogs-ready", "count", engine.ids().size(), "route", engine.route()));
+        banner.ok("Clicks", Messages.console("clicks-ready", "event", clicks));
         // %dialogengine_...% for scoreboards, chat and other plugins. Only when
         // PlaceholderAPI is enabled: PapiExpansion is the one class that names it,
         // so a server without it never loads that class.
         if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             try {
                 if (ai.resourcepack.dialogs.core.placeholder.PapiExpansion.register(this, engine)) {
-                    banner.ok("PlaceholderAPI", "%dialogengine_setting_<name>% and the rest");
+                    banner.ok("PlaceholderAPI", Messages.console("placeholders-ready"));
                 }
             } catch (LinkageError | RuntimeException e) {
-                getLogger().warning("Could not register with PlaceholderAPI: " + e);
+                getLogger().warning(Messages.console("placeholders-failed", "error", e));
             }
         }
         updates.start();
@@ -174,8 +173,7 @@ public final class DialogEnginePlugin extends JavaPlugin implements Listener {
             if (from < 2) {
                 String moved = out.replaceFirst("(?m)^default-after:[ \\t]*[\"']?wait[\"']?[ \\t]*(?=\\r?$)", "default-after: seamless");
                 if (!moved.equals(out)) {
-                    getLogger().info("config.yml: default-after is now seamless, the new default (a dialog stays on screen"
-                            + " until the next one replaces it, with no waiting screen). Set it back to wait for the old behaviour.");
+                    getLogger().info(Messages.console("config-default-after"));
                 }
                 out = moved + (moved.endsWith("\n") ? "" : eol) + eol
                         + "# Which version of this file it is, so an update can move a setting whose" + eol
@@ -208,7 +206,7 @@ public final class DialogEnginePlugin extends JavaPlugin implements Listener {
             java.nio.file.Files.writeString(file.toPath(), out, java.nio.charset.StandardCharsets.UTF_8);
             reloadConfig();
         } catch (java.io.IOException | RuntimeException e) {
-            getLogger().warning("Could not update config.yml: " + e.getMessage());
+            getLogger().warning(Messages.console("config-not-updated", "error", e.getMessage()));
         }
     }
 
@@ -245,9 +243,9 @@ public final class DialogEnginePlugin extends JavaPlugin implements Listener {
                     }
                 }
                 for (String f : files) if (f.startsWith(name + "/")) saveResource("drawn/samples/" + f, true);
-                getLogger().info("Updated the drawn sample " + name + " to this version's drawing.");
+                getLogger().info(Messages.console("sample-updated", "name", name));
             } catch (java.io.IOException | IllegalArgumentException e) {
-                getLogger().warning("Could not update the drawn sample " + name + ": " + e.getMessage());
+                getLogger().warning(Messages.console("sample-not-updated", "name", name, "error", e.getMessage()));
             }
         }
     }
@@ -262,7 +260,7 @@ public final class DialogEnginePlugin extends JavaPlugin implements Listener {
                 if (!name.isEmpty() && !name.contains("..")) out.add(name);
             }
         } catch (java.io.IOException e) {
-            getLogger().warning("Could not read the drawn sample list: " + e.getMessage());
+            getLogger().warning(Messages.console("samples-not-read", "error", e.getMessage()));
         }
         return out;
     }
@@ -277,7 +275,7 @@ public final class DialogEnginePlugin extends JavaPlugin implements Listener {
                 saveResource("drawn/samples/" + name, false);
             }
         } catch (java.io.IOException | IllegalArgumentException e) {
-            getLogger().warning("Could not write the drawn sample dialogs: " + e.getMessage());
+            getLogger().warning(Messages.console("samples-not-written", "error", e.getMessage()));
         }
     }
 

@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.click;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import ai.resourcepack.dialogs.core.platform.Platform;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -159,7 +160,7 @@ public final class Clicks {
         } catch (RuntimeException e) {
             // Said out loud and answered: under "wait" the player is looking at
             // "Waiting for Server", and nothing else is going to take it away.
-            plugin.getLogger().log(Level.WARNING, "A button press by " + player.getName() + " failed", e);
+            plugin.getLogger().log(Level.WARNING, Messages.console("press-failed", "player", player.getName()), e);
             forgetScreen(player.getUniqueId());
             onFailure.accept(player);
         }
@@ -231,8 +232,7 @@ public final class Clicks {
     private void cannotRead(Exception e) {
         if (unreadable) return;
         unreadable = true;
-        plugin.getLogger().log(Level.WARNING, "Could not read a button press from this server's click event,"
-                + " so buttons will leave players on \"Waiting for Server\"", e);
+        plugin.getLogger().log(Level.WARNING, Messages.console("press-not-read"), e);
     }
 
     private static Object call(Object target, String name) throws ReflectiveOperationException {

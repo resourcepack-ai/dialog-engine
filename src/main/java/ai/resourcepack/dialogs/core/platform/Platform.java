@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.platform;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import ai.resourcepack.dialogruntime.DialogPackets;
 import ai.resourcepack.dialogruntime.DialogSnbt;
 import ai.resourcepack.dialogs.core.yaml.Renderer;
@@ -149,8 +150,8 @@ public final class Platform {
     }
 
     public static String describe() {
-        if (SPIGOT_DIALOGS) return "Spigot's dialog API";
-        return "the server's dialog codec";
+        if (SPIGOT_DIALOGS) return Messages.console("route-spigot");
+        return Messages.console("route-codec");
     }
 
     /**
@@ -186,14 +187,14 @@ public final class Platform {
         } else {
             Optional<String> inline = DialogSnbt.of(json);
             if (inline.isEmpty()) {
-                why = "the server's codec could not be reached and the dialog has text the /dialog command cannot carry (a line break, most likely)";
+                why = Messages.line("problems.no-codec");
             } else {
                 why = dialogCommand(player, "show @s " + inline.get());
                 if (why == null) return true;
             }
         }
         why = explain(why);
-        if (log != null) log.warning("Could not show a dialog to " + player.getName() + ": " + why);
+        if (log != null) log.warning(Messages.console("not-shown-to", "player", player.getName(), "error", why));
         else throw new IllegalStateException(why);
         return false;
     }
@@ -222,13 +223,13 @@ public final class Platform {
                 try {
                     Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command);
                 } catch (RuntimeException e) {
-                    Bukkit.getLogger().warning("[DialogEngine] /dialog " + rest.split(" ")[0] + " for " + player.getName() + " failed: " + e.getMessage());
+                    Bukkit.getLogger().warning("[DialogEngine] " + Messages.console("dialog-command-failed", "command", rest.split(" ")[0], "player", player.getName(), "error", e.getMessage()));
                 }
             });
             return null;
         }
         try {
-            return Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command) ? null : "the server did not run /dialog";
+            return Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command) ? null : Messages.line("problems.no-dialog-command");
         } catch (RuntimeException e) {
             // Bukkit wraps the game's refusal in "Unhandled exception executing
             // '<the whole command>'", which says nothing about the dialog: the
@@ -246,8 +247,7 @@ public final class Platform {
         if (at < 0) return why;
         int end = why.indexOf(']', at);
         String id = end < 0 ? "" : why.substring(at + "ResourceKey[minecraft:dialog / ".length(), end);
-        return why + " (a click in it opens the dialog " + id + ", which this server does not have, and the game"
-                + " refuses the whole dialog over one such click: point it at one of Dialog Engine's dialogs, or take it out)";
+        return Messages.line("problems.opens-unknown", "error", why, "dialog", id);
     }
 
     private static final Method CLOSE = closeMethod();

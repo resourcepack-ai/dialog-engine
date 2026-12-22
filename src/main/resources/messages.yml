@@ -1,0 +1,415 @@
+# Everything Dialog Engine says, to translate or reword.
+#
+# Change the text in quotes, then run /de reload.
+#
+#   {name}               A value the plugin fills in. Move it, repeat it or
+#                        leave it out, but keep its spelling.
+#   {count:item|items}   Picks a word by the number: "1 item", "2 items". Three
+#                        words are one, few and many, for Russian and the like.
+#   <red>  <#ff8800>     Colors and formatting (MiniMessage), except in the
+#                        console section.
+#
+# An empty message ("") is not sent to chat at all. Start a line over by
+# deleting it: whatever is missing here is said in English.
+#
+# When an update adds or rewords messages this file gains them, and every line
+# you changed stays as you wrote it. Comments you add are not carried over; the
+# old file is kept as messages.yml.old.
+#
+# The words in a dialog are in the dialog's own file, not here.
+
+# {prefix} in any message is this.
+prefix: "<#3670f8>Dialog Engine</#3670f8> <dark_gray>»</dark_gray> <gray>"
+
+# ======================================================================
+# WHAT PLAYERS SEE
+# ======================================================================
+players:
+
+  no-permission: "<red>You can't open that."
+  # The console, typing a dialog's own command.
+  players-only: "Only players can open dialogs. Use /de open {dialog} <player>."
+  unknown-dialog: "<red>There is no dialog called {id}."
+  broken: "<red>That dialog could not be shown. The console says why."
+  required: "{label} can't be empty."
+  too-short: "{label} needs at least {min} characters."
+  invalid: "{label} isn't valid."
+  # How a failed input check is shown, when the dialog's body does not print
+  # {error} itself. {error} is one of the three above, the one below, or the
+  # input's own error:.
+  validation-format: "<red>⚠ {error}"
+  # What a player typed was going into a command, and it had more than a name's
+  # characters in it (letters, numbers, _ . -). Shown like a failed check.
+  unsafe-value: "{label} can only have letters, numbers, _ . and - in it."
+  # A [console] command failed (it does not exist, or threw an error), so the
+  # actions after it did not run.
+  command-failed: "<red>That didn't work, so nothing more was done."
+  link: "<gray>Open: <aqua><u>{url}</u></aqua>"
+  # A drawn dialog opened before the player has its pack (the samples' pack is
+  # only sent then), and what happens if they decline it or it fails.
+  pack-loading: "<gray>Loading this menu's resource pack..."
+  pack-declined: "<red>This menu is drawn with a resource pack, and you declined it."
+  pack-failed: "<red>This menu's resource pack could not be loaded."
+  # Added to that for staff with dialogengine.pack.notify.
+  pack-failed-staff: "<gray>Players download it from <white>{url}</white>. If that is not this server's address, set <white>pack.public-host</white> in Dialog Engine's config.yml."
+  # The button on a quick action's launcher: what the Quick Actions key (G)
+  # opens for a dialog with quick-action: launcher.
+  quick-open: "Open"
+
+# ======================================================================
+# /DE
+# What staff are told in chat.
+# ======================================================================
+commands:
+
+  # Permissions. {permission} is the one that is missing.
+  no-permission: "{prefix}<red>You need {permission} for that."
+  no-permission-at-all: "{prefix}<red>You don't have permission to use Dialog Engine's commands."
+  no-permission-open-others: "{prefix}<red>You need {permission} to open a dialog on somebody else."
+  no-permission-var-others: "{prefix}<red>You need {permission} to change somebody else's setting."
+  not-online: "{prefix}<red>{player} is not online."
+
+  # /de with nothing after it: {commands} is every line of the help section they
+  # may run, with the separator between.
+  help: "{prefix}{commands}"
+  help-separator: " <dark_gray>·</dark_gray> "
+
+  # /de reload
+  loaded: "{prefix}Loaded <white>{count}</white> {count:dialog|dialogs}."
+  loaded-with-problems: "{prefix}Loaded <white>{count}</white> {count:dialog|dialogs}, with <yellow>{problems}</yellow> {problems:problem|problems}:"
+  problem: "<yellow> - </yellow><gray>{problem}"
+  redrawing: "{prefix}Redrawing <white>{count}</white> drawn {count:dialog|dialogs} edited by hand..."
+  redrew: "{prefix}Redrew <white>{dialog}</white> from its {file}."
+  not-redrawn: "{prefix}<red>Could not redraw {dialog}: {error}.</red> The old drawing stays until it can."
+
+  # /de list. {dialogs} is one of the four list- lines for each dialog, with the
+  # separator between.
+  list: "{prefix}<white>{count}</white> {count:dialog|dialogs}:"
+  list-line: "<#3670f8>{namespace}</#3670f8><dark_gray>:</dark_gray> <gray>{dialogs}"
+  list-separator: "<dark_gray>,</dark_gray> "
+  list-dialog: "{dialog}"
+  list-dialog-command: "{dialog} <dark_gray>(/{command})</dark_gray>"
+  list-drawn: "{dialog} <#3670f8>(drawn)</#3670f8>"
+  list-drawn-command: "{dialog} <#3670f8>(drawn)</#3670f8> <dark_gray>(/{command})</dark_gray>"
+
+  # /de info
+  info-usage: "{prefix}/de info <id>"
+  no-such-dialog: "{prefix}<red>No such dialog."
+  info: "{prefix}<white>{dialog}</white> from <white>{source}</white>"
+  info-contents: "<gray> Type {type}: {buttons} {buttons:button|buttons}, {inputs} {inputs:input|inputs}, {body} body {body:entry|entries}"
+  info-command: "<gray> Opened by /{command}"
+  info-permission: "<gray> Needs {permission}"
+  info-args: "<gray> Arguments: {args}"
+  info-pages: "<gray> {count} pages; they wait for the server. After a restart the ones with nothing per-player in them turn instantly"
+  info-pages-instant: "<gray> {count} pages; they turn instantly, without waiting for the server"
+
+  # /de open
+  open-usage: "{prefix}/de open <id>[.<page>] [player] [key=value ...]"
+  open-which-player: "{prefix}Say which player: /de open {dialog} <player>"
+  no-such-page: "{prefix}<red>There is no dialog or page called {dialog}. <gray>/de list"
+  did-not-open: "{prefix}<red>It did not open; the console says why."
+  did-not-open-event: "{prefix}<red>It did not open (an event cancelled it, or it is broken)."
+
+  # /de var
+  var-usage: "{prefix}/de var <setting> <value> [player] <dark_gray>·</dark_gray> sets a player's setting, as their own click on a drawn dialog would."
+  var-which-player: "{prefix}Say which player: /de var {setting} {value} <player>"
+  no-such-setting: "{prefix}<red>No drawn dialog has a setting called {setting}."
+  setting-values: "{prefix}<red>{setting} can be {values}."
+  setting-set: "{prefix}Set <white>{setting}</white> to <white>{value}</white> for <white>{player}</white>."
+  setting-not-kept: "{prefix}<red>It could not be kept; the console says why."
+
+  # /de item. {verdict} and {step} are lines of the items section.
+  item-usage: "{prefix}Hold the item and type it in game: /de item says how a drawn dialog's item slot draws it."
+  item-drawn: "{prefix}<green>{verdict}"
+  item-not-drawn: "{prefix}<yellow>{verdict}"
+  item-step: "<dark_gray> - </dark_gray><gray>{step}"
+  item-hint: "<gray>A pack in <white>plugins/DialogEngine/item-packs/</white> is read before every other: put the one your players get there."
+
+  # /de pack
+  no-pack: "{prefix}There is no drawn dialog yet, so no pack. <white>/de edit server:shop</white> draws one."
+  pack-written: "{prefix}Wrote the drawn dialog pack to <white>plugins/DialogEngine/{file}</white>. Players download it from <white>{url}</white>."
+  pack-not-written: "{prefix}<red>Could not write it: {error}"
+
+  # /de edit
+  edit-usage: "{prefix}/de edit <namespace:id> <dark_gray>·</dark_gray> opens it in the dialog editor in your browser; a name that is not there yet is made."
+  edit-bad-name: "{prefix}Name a dialog as namespace:name, like <white>server:shop</white> (a-z, 0-9, _ and -)."
+  edit-yaml: "{prefix}<white>{dialog}</white> is a YAML dialog, so it is edited in its file. Give a new name to draw one in the editor: <white>/de edit {dialog}_drawn</white>"
+  edit-starting: "{prefix}Starting <white>{dialog}</white> in the dialog editor..."
+  edit-opening: "{prefix}Opening <white>{dialog}</white> in the dialog editor..."
+  edit-link: "{prefix}Edit <white>{dialog}</white>: <editor><dark_gray>. The link works once and lasts three hours; press Send to server to bring it back here.</dark_gray>"
+  edit-link-button: "<hover:show_text:'Open the dialog editor'><#3670f8><u>open the editor</u></#3670f8></hover>"
+  edit-failed: "{prefix}<red>Could not open the editor: {error}"
+  edit-not-read: "{prefix}<red>{file} could not be read: {error}"
+  edit-saved: "{prefix}Saved <white>{dialog}</white> from the editor. <click:run_command:'/de open {dialog}'><#3670f8><u>Open it</u></#3670f8></click>"
+  edit-saved-with-problems: "{prefix}Saved <white>{dialog}</white> from the editor, with problems:"
+  edit-now-runs: "{prefix}Its clicks now also run:"
+  edit-command: "<yellow> - </yellow><white>{command}"
+  edit-other-dialog: "{prefix}<red>The editor sent back something for a different dialog; nothing was written."
+  edit-not-written: "{prefix}<red>Could not write {file}: {error}"
+
+  # What a dialog's own command does, in the server's /help
+  description: "Opens a dialog"
+
+  # About another plugin's text shader, to staff with dialogengine.shaders
+  shaders: "{prefix}{line}"
+
+  # A newer version, told to staff
+  update: "{prefix}<#3670f8>{latest}</#3670f8> is out (you have {running}). <#3670f8><u><click:open_url:'{url}'><hover:show_text:'{url}'>Update</hover></click></u></#3670f8>"
+
+# The commands in /de. Translate what is in <> and [], not the rest.
+help:
+
+  reload: "<white>/de reload</white>"
+  list: "<white>/de list</white>"
+  info: "<white>/de info <id></white>"
+  open: "<white>/de open <id>[.<page>] [key=value]</white>"
+  open-others: "<white>/de open <id>[.<page>] [player] [key=value]</white>"
+  edit: "<white>/de edit <id></white>"
+  pack: "<white>/de pack</white>"
+  item: "<white>/de item</white>"
+  var: "<white>/de var <setting> <value></white>"
+  var-others: "<white>/de var <setting> <value> [player]</white>"
+
+# ======================================================================
+# /DE ITEM
+# Why a drawn dialog's item slot draws an item as it does. Plain words, and most
+# name things in a resource pack: item_model, on_true, range_dispatch and the
+# like are Minecraft's own.
+# ======================================================================
+items:
+
+  # The answer
+  plain: "A plain item: a slot draws the game's own icon for it."
+  drawn: "Drawn."
+  drawn-stacked: "Drawn, its {count} parts stacked."
+  drawn-partly: "Drawn, but {missing} of its {count} parts have no picture."
+  nothing-held: "You are not holding anything."
+  pictures-off: "Question mark: pack.item-pictures is false in config.yml, so other plugins' items are not drawn."
+  no-definition: "Question mark: no pack read has {definition}, so where this item's picture comes from is a pack Dialog Engine cannot see."
+  no-model: "Question mark: in an inventory, the definition comes to no model with a picture."
+  question-mark: "Question mark: {reason}"
+  question-mark-model: "Question mark: {reason}."
+
+  # Why nothing was read: a {reason} of the above
+  not-built: "Dialog Engine has not built its pack yet."
+  not-needed: "no drawn dialog on this server shows a player's items, so no pack is read for them."
+  no-packs: "Dialog Engine found no resource pack to read: none in item-packs/, none from server.properties, none in another plugin's folder."
+  no-pack-read: "no resource pack was read."
+
+  # What was looked at, a line each
+  item: "Item: {item}, custom model data {data}"
+  item-with-model: "Item: {item}, item_model {model}, custom model data {data}"
+  data-none: "none"
+  data-floats: "floats {values}"
+  data-flags: "flags {values}"
+  data-strings: "strings {values}"
+  own-pack-first: "If its first string names an item of the drawing's own Studio pack, that picture is used before anything below."
+  packs-read: "Packs read ({count}; the first to have a file wins): {packs}"
+  server-pack: "the server.properties pack"
+  packs-and-more: "{packs} and {count} more"
+  definition: "{definition} from {pack}"
+  definition-twice: "{definition} from {pack} (also in {others}, not read)"
+  old-overrides: "{pack} gives it its look with \"overrides\" in {file}, which Minecraft 1.21.4 and newer no longer read: the pack needs an item definition in {definition} (an overlay for new clients is enough)."
+  model: "Model {model}: {status}"
+  model-tinted: "Model {model} (tinted): {status}"
+
+  # A {status} of a model, and a {reason} of the above
+  is-drawn: "drawn"
+  is-game-icon: "the game's own icon"
+  no-picture: "no picture"
+  no-room: "drawn, but there was no room left for it (more than {most} pictures)"
+  model-missing: "no pack read has the model {model}"
+  model-3d: "a 3D model (it has elements); only flat item models have a picture in a slot"
+  model-3d-elements: "a 3D model ({model} has elements); only flat item models have a picture in a slot"
+  model-3d-parent: "a 3D model (it comes from {model}); only flat item models have a picture in a slot"
+  too-many-parents: "its chain of parents is more than 16 models long"
+  texture-missing: "its texture {texture} (layer{index}) is in no pack read, or is not a picture"
+  no-layer0: "it has no layer0 texture"
+
+  # The item definition's own choices
+  composite: "composite of {count} parts, each drawn over the one before"
+  condition-flag: "condition on custom model data flag {index} ({value}): {branch}"
+  not-set: "not set"
+  condition-resting: "condition on {property}: on_false, as an item resting in an inventory"
+  data-string: "custom model data string {index}"
+  data-float: "custom model data float {index}"
+  select-case: "select on {property} (\"{value}\"): its case"
+  select-no-case: "select on {property} (\"{value}\", no case for it): fallback"
+  select-no-value: "select on {property} (no value): fallback"
+  range-entry: "range_dispatch on {property} ({value}): the entry at {threshold}"
+  range-fallback: "range_dispatch on {property} ({value}): fallback, below every threshold"
+  nothing-flat: "{type}: nothing flat to draw"
+
+# ======================================================================
+# WHAT CAN BE WRONG
+# Plain words, in /de reload, in the console and after a colon elsewhere.
+# ======================================================================
+problems:
+
+  # A file in dialogs/
+  bad-folder: "dialogs/{name}: a folder name is a namespace (a-z, 0-9, _ . -)"
+  file-not-read: "dialogs/{file}: {error}"
+  bad-name: "{file}: '{name}' is not a usable dialog name (a-z, 0-9, _ . - only)"
+  defined-twice: "{file}: {dialog} is defined twice; the later one wins"
+  bad-type: "{file}: {dialog} has unknown type '{value}'; using auto"
+  bad-after: "{file}: {dialog} has unknown after '{value}'"
+  bad-pause: "{file}: {dialog} cannot pause with after: none (the game refuses it); pause is off"
+  bad-command: "{file}: {dialog} command '{command}' must be one word of a-z, 0-9, _ and -"
+  bad-width: "{file}: {dialog} button width must be 1-1024"
+  bad-quick-action: "{file}: {dialog} quick-action '{value}' is not direct or launcher; it is direct"
+  bad-json-text: "{file}: {dialog} has text that looks like a JSON component but is not one ({error}); it is shown as MiniMessage: {text}"
+  no-json-file: "{file}: {dialog} names json file {json}, which is not there"
+  empty-body: "{file}: {dialog} has a body entry with neither text: nor item:"
+  hide-button-json: "{file}: {dialog} hide-button does nothing on a json: dialog, whose buttons are the file's; give the button an empty label and a width of {width} there instead"
+  hide-button-many: "{file}: {dialog} hide-button hides a notice's one button at the bottom, and this dialog has more than one, so they all show. Keep one button (or none)."
+
+  # An input
+  input-no-key: "{file}: {dialog} has an input without a usable key (letters, digits and _)"
+  input-reserved: "{file}: {dialog} has an input called {input}, which Dialog Engine keeps for itself"
+  input-bad-type: "{file}: {dialog} input {input} has unknown type '{value}'; using text"
+  input-bad-options: "{file}: {dialog} input {input} options need for-each: or a list"
+  input-no-options: "{file}: {dialog} input {input} has no options"
+  input-bad-range: "{file}: {dialog} input {input} needs max above min"
+
+  # A drawn dialog
+  drawn-not-read: "drawn/{folder}: {error}"
+  drawn-opens-unknown: "drawn/{dialog}: a click opens \"{target}\", which is none of Dialog Engine's dialogs (see /de list); pressing it says so"
+  drawn-runs-unknown: "drawn/{dialog}: a click runs \"{command}\", which its {file} does not have; that click does nothing"
+  not-a-map: "{file} is not a YAML map"
+  jar-no-list: "{plugin}'s jar has no {prefix}files.txt"
+  jar-no-file: "{plugin}'s jar lists {prefix}{file} but has no such file"
+
+  # What the editor sent back
+  drawing-new-command: "the drawing runs a command {file} does not have: {command}"
+  drawing-outside: "refused a file outside the dialog's pack: {path}"
+  drawing-refused: "refused {path}"
+  drew-nothing: "Studio drew nothing"
+  cannot-redraw: "this Studio cannot redraw dialogs yet"
+  no-source: "there is no {file}"
+  source-not-read: "{file} could not be read: {error}"
+
+  # Reaching the editor
+  edit-url-bad: "edit.url is not a URL"
+  edit-url-not-https: "edit.url must start with https:// (http:// only for localhost)"
+  no-link: "Studio answered with no link"
+  answer-too-big: "the answer is too big"
+
+  # Showing a dialog
+  no-codec: "the server's codec could not be reached and the dialog has text the /dialog command cannot carry (a line break, most likely)"
+  no-dialog-command: "the server did not run /dialog"
+  opens-unknown: "{error} (a click in it opens the dialog {dialog}, which this server does not have, and the game refuses the whole dialog over one such click: point it at one of Dialog Engine's dialogs, or take it out)"
+
+  # Downloading the pack server.properties sends
+  pack-address-bad: "its address is not one a download can be made from"
+  pack-address-not-http: "its address is not an http or https one"
+  pack-address-status: "its address answered HTTP {status}"
+  pack-too-big: "it is {size} MB, more than any client takes"
+  pack-over-limit: "it is more than {size} MB, more than any client takes"
+  pack-not-a-zip: "its address did not give a resource pack zip (it sent {type}): it has to download the zip itself, not a page about it"
+  pack-no-type: "nothing said"
+  pack-other-sha1: "its SHA-1 is {sha1} but resource-pack-sha1 says {expected}, so players' games refuse it too"
+  pack-interrupted: "the download was interrupted"
+
+  # Whose a command is, when it is not a plugin's
+  the-server: "the server"
+
+# ======================================================================
+# THE CONSOLE
+# Plain text: colors are not read here.
+# ======================================================================
+console:
+
+  # Starting
+  tagline: "Minecraft's dialog screens in YAML, with an API."
+  server-too-old: "Dialog Engine needs Spigot or Paper 1.21.7 or newer (dialogs arrived in Minecraft 1.21.6). Disabling."
+  dialogs-ready: "{count} {count:dialog|dialogs}, shown through {route}"
+  route-spigot: "Spigot's dialog API"
+  route-codec: "the server's dialog codec"
+  clicks-ready: "{event}'s event"
+  placeholders-ready: "%dialogengine_setting_<name>% and the rest"
+  placeholders-failed: "Could not register with PlaceholderAPI: {error}"
+  config-default-after: "config.yml: default-after is now seamless, the new default (a dialog stays on screen until the next one replaces it, with no waiting screen). Set it back to wait for the old behaviour."
+  config-not-updated: "Could not update config.yml: {error}"
+  sample-updated: "Updated the drawn sample {name} to this version's drawing."
+  sample-not-updated: "Could not update the drawn sample {name}: {error}"
+  samples-not-read: "Could not read the drawn sample list: {error}"
+  samples-not-written: "Could not write the drawn sample dialogs: {error}"
+
+  # Dialogs
+  dialog-not-shown: "Could not show {dialog} to {player}: {error}"
+  not-shown-to: "Could not show a dialog to {player}: {error}"
+  dialog-command-failed: "/dialog {command} for {player} failed: {error}"
+  bad-condition: "Bad condition '{expression}' in {dialog}: {error}"
+  bad-pattern: "{dialog} input {input} has a bad pattern: {error}"
+  no-such-list: "{dialog} repeats over a list called {list}, which nothing provides"
+  no-such-item: "{dialog} shows item {item}, which no plugin provides; it is left out"
+  no-options-shown: "{dialog} input {input} has no options to show; it is left out"
+  command-taken: "{dialog} wants /{command}, which {owner} already has; it goes without"
+  command-taken-by-dialog: "{dialog} wants /{command}, which another dialog already has"
+
+  # Buttons and their actions
+  no-such-action: "{dialog} has an action [{action}] that nothing provides"
+  action-failed: "Action [{action}] on {dialog} failed"
+  action-not-alone: "{dialog}: [{action}] only works as a button's only action"
+  console-action-failed: "Action [console] on {dialog} failed"
+  console-command-failed: "{dialog}: [console] {command} failed, so the actions after it did not run"
+  unsafe-value: "{dialog}: a command was not run because {{name}} held typed text with more than letters, numbers, _ . and - in it. Where that is safe, write {{name}|raw}, or |json or |snbt inside a quoted string."
+  press-failed: "A button press by {player} failed"
+  press-not-read: "Could not read a button press from this server's click event, so buttons will leave players on \"Waiting for Server\""
+
+  # Other plugins
+  placeholder-threw: "Placeholder {name} from {plugin} threw {error}"
+  list-threw: "List {list} from {plugin} threw {error}"
+  item-threw: "Item {name} from {plugin} threw {error}"
+  plugin-dialogs-installed: "Installed {plugin} {version}'s drawn dialogs into drawn/{namespace}/."
+  plugin-dialogs-failed: "{plugin}'s drawn dialogs could not be installed: {error}"
+  plugin-dialog-kept: "Kept drawn/{namespace}/{name}/ as it is: it was changed on this server. Delete the folder to take this version's."
+
+  # Drawn dialogs
+  drawn-not-read: "Drawn dialog pack {folder} could not be read: {error}"
+  drawn-not-shown: "Could not show drawn dialog {dialog}."
+  drawn-needs-update: "The drawn dialog {dialog} needs what this Dialog Engine cannot do ({features}). It opens without it: update Dialog Engine to show it as it was made."
+  edited-to-run: "{dialog} was edited to run: {command}"
+  redrew: "Redrew {dialog} from its {file}."
+  not-redrawn: "Could not redraw {dialog}: {error}. The old drawing stays until it can."
+  pages-written: "Drawn dialog pages were written to {folder}. After the next restart their pages turn without waiting for the server."
+  page-left-out: "Leaving {dialog} {page} out of {pack}: the game will not read it ({error})."
+  datapack-not-written: "Could not write {pack}: {error}"
+
+  # Their resource pack
+  pack-uploaded: "The drawn dialog pack is on packs.resourcepack.ai now: players are sent it from there."
+  pack-not-uploaded: "Could not put the drawn dialog pack on packs.resourcepack.ai ({error}), so this server serves it on port {port} meanwhile. The upload is tried again every {hours} hours."
+  pack-served: "Serving the drawn dialog pack on port {port} as {url}"
+  pack-not-served: "Could not serve the drawn dialog pack on port {port}: {error}. Set pack.port, or pack.url to a pack you host yourself."
+  pack-no-public-host: "pack.public-host is blank, so players are sent 127.0.0.1, which only works for a player on this machine. Set public-host, or set pack.host to upload."
+  pack-not-built: "Could not build the drawn dialog pack: {error}"
+  pack-not-sent: "Could not send the drawn dialog pack to {player}: {error}"
+  pack-sent-again: "Another plugin sent {player} a resource pack after the drawn dialog pack, so it was sent again, on top of it."
+  pack-waits: "From the next join on, the drawn dialog pack waits up to three seconds for that plugin's pack and goes after it, so players get one loading screen, not two."
+  pack-no-wait: "No other plugin has sent a resource pack at join for a while, so the drawn dialog pack is sent at once again."
+
+  # Other plugins' items in item slots
+  item-pictures: "Drawn dialogs show {count} {count:item|items} from other packs in item slots, read from {packs} {packs:pack|packs}: {names}. /de item, holding an item, says how it is drawn."
+  item-pictures-some: "Drawn dialogs show {count} {count:item|items} from other packs in item slots ({left} more did not fit), read from {packs} {packs:pack|packs}: {names}. /de item, holding an item, says how it is drawn."
+  item-pictures-none: "Drawn dialogs found no custom item pictures to show in item slots (read {names}, none with a flat item). Put the pack your players get in {folder}/item-packs/ to show its items; /de item, holding one, says why it is a question mark."
+  item-pictures-no-packs: "Drawn dialogs found no custom item pictures to show in item slots (no resource pack in item-packs/, from server.properties or in other plugins' folders). Put the pack your players get in {folder}/item-packs/ to show its items; /de item, holding one, says why it is a question mark."
+  item-pictures-failed: "Could not draw other plugins' items for drawn dialogs: {error}"
+  item-pack-not-read: "Could not read the resource pack {pack} for item pictures: {error}"
+  server-pack-read: "Downloaded the pack server.properties sends, to draw its items in item slots."
+  server-pack-read-note: "Downloaded the pack server.properties sends, to draw its items in item slots. Note: {note}."
+  server-pack-failed: "Could not download the pack server.properties sends, to draw its items in item slots: {error}. Put the zip in {folder}/item-packs/ instead."
+
+  # The Quick Actions key
+  quick-opens: "The Quick Actions key (G) now opens {dialogs}. That takes effect when the server next restarts."
+  quick-empty: "Nothing is on the Quick Actions key any more. That takes effect when the server next restarts."
+  quick-left-off: "{dialog} is left off the Quick Actions key: the game will not read its launcher ({error})"
+  quick-launcher: "The Quick Actions key opens the launcher for {dialog}: the game will not read it as drawn ({error})"
+  quick-not-drawn: "Could not draw {dialog} for the Quick Actions key, so it opens the launcher: {error}"
+  quick-not-in-time: "Could not draw a joining player's quick actions in time, so they get the launcher: {error}"
+  quick-no-copies: "This server cannot give each player their own copy of a quick action (that needs Paper), so the Quick Actions key opens a launcher for every dialog on it."
+  quick-not-written: "Could not write the quick actions datapack"
+
+  # This file
+  messages:
+    not-read: "Could not read or write messages.yml, so the wording stays as it was: {error}"
+    not-yaml: "messages.yml is not valid YAML, so the wording stays as it was. {error}"

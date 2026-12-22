@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.drawn;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -97,11 +98,11 @@ final class ServerPack {
             try {
                 uri = URI.create(address);
             } catch (IllegalArgumentException e) {
-                return new Result(Outcome.FAILED, "its address is not one a download can be made from");
+                return new Result(Outcome.FAILED, Messages.line("problems.pack-address-bad"));
             }
             String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
             if (!scheme.equals("http") && !scheme.equals("https")) {
-                return new Result(Outcome.FAILED, "its address is not an http or https one");
+                return new Result(Outcome.FAILED, Messages.line("problems.pack-address-not-http"));
             }
             HttpRequest.Builder request = HttpRequest.newBuilder(uri)
                     .timeout(Duration.ofMinutes(2))
@@ -119,10 +120,10 @@ final class ServerPack {
             try (InputStream body = response.body()) {
                 if (response.statusCode() == 304 && same) return new Result(Outcome.UNCHANGED, null);
                 if (response.statusCode() != 200) {
-                    return new Result(Outcome.FAILED, "its address answered HTTP " + response.statusCode());
+                    return new Result(Outcome.FAILED, Messages.line("problems.pack-address-status", "status", response.statusCode()));
                 }
                 long length = response.headers().firstValueAsLong("Content-Length").orElse(-1);
-                if (length > MAX_BYTES) return new Result(Outcome.FAILED, "it is " + (length >> 20) + " MB, more than any client takes");
+                if (length > MAX_BYTES) return new Result(Outcome.FAILED, Messages.line("problems.pack-too-big", "size", length >> 20));
                 Files.createDirectories(zip.getParent());
                 Path part = zip.resolveSibling("server-pack.download.zip");
                 String got;
@@ -134,13 +135,12 @@ final class ServerPack {
                 }
                 if (got == null) {
                     Files.deleteIfExists(part);
-                    return new Result(Outcome.FAILED, "it is more than " + (MAX_BYTES >> 20) + " MB, more than any client takes");
+                    return new Result(Outcome.FAILED, Messages.line("problems.pack-over-limit", "size", MAX_BYTES >> 20));
                 }
                 if (!ItemPictures.isPack(part)) {
                     Files.deleteIfExists(part);
-                    String type = response.headers().firstValue("Content-Type").orElse("nothing said");
-                    return new Result(Outcome.FAILED, "its address did not give a resource pack zip (it sent " + type
-                            + "): it has to download the zip itself, not a page about it");
+                    String type = response.headers().firstValue("Content-Type").orElse(Messages.line("problems.pack-no-type"));
+                    return new Result(Outcome.FAILED, Messages.line("problems.pack-not-a-zip", "type", type));
                 }
                 Files.move(part, zip, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
                 Properties now = new Properties();
@@ -152,13 +152,13 @@ final class ServerPack {
                     now.store(w, "The pack server.properties sends, as Dialog Engine last downloaded it for item pictures.");
                 }
                 String warning = !want.isEmpty() && !want.equals(got)
-                        ? "its SHA-1 is " + got + " but resource-pack-sha1 says " + want + ", so players' games refuse it too"
+                        ? Messages.line("problems.pack-other-sha1", "sha1", got, "expected", want)
                         : null;
                 return new Result(Outcome.DOWNLOADED, warning);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return new Result(Outcome.FAILED, "the download was interrupted");
+            return new Result(Outcome.FAILED, Messages.line("problems.pack-interrupted"));
         } catch (IOException | RuntimeException e) {
             return new Result(Outcome.FAILED, String.valueOf(e.getMessage() != null ? e.getMessage() : e));
         }

@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.edit;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import ai.resourcepack.common.scheduler.Tasks;
 import ai.resourcepack.dialogs.core.Engine;
 import ai.resourcepack.dialogs.core.drawn.DrawnFiles;
@@ -88,21 +89,17 @@ public final class EditSessions {
         try {
             uri = URI.create(url);
         } catch (IllegalArgumentException e) {
-            throw new IOException("edit.url is not a URL");
+            throw new IOException(Messages.line("problems.edit-url-bad"));
         }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         if (scheme.equals("https") || (scheme.equals("http") && local(uri.getHost()))) return url;
-        throw new IOException("edit.url must start with https:// (http:// only for localhost)");
+        throw new IOException(Messages.line("problems.edit-url-not-https"));
     }
 
     private static boolean local(String host) {
         if (host == null) return false;
         String h = host.toLowerCase(Locale.ROOT);
         return h.equals("localhost") || h.equals("127.0.0.1") || h.equals("[::1]") || h.equals("::1");
-    }
-
-    private void say(CommandSender to, String mini) {
-        Platform.send(to, Text.MM.deserialize("<#3670f8>Dialog Engine</#3670f8> <dark_gray>»</dark_gray> <gray>" + mini));
     }
 
     // ------------------------------------------------------------------ opening
@@ -114,12 +111,11 @@ public final class EditSessions {
      */
     public void open(CommandSender sender, String dialogId) {
         if (!dialogId.matches("[a-z0-9_\\-]+:[a-z0-9_\\-]+")) {
-            say(sender, "Name a dialog as namespace:name, like <white>server:shop</white> (a-z, 0-9, _ and -).");
+            Messages.tell(sender, "commands.edit-bad-name");
             return;
         }
         if (engine.all().containsKey(dialogId)) {
-            say(sender, "<white>" + dialogId + "</white> is a YAML dialog, so it is edited in its file. "
-                    + "Give a new name to draw one in the editor: <white>/de edit " + dialogId + "_drawn</white>");
+            Messages.tell(sender, "commands.edit-yaml", "dialog", dialogId);
             return;
         }
         String namespace = dialogId.substring(0, dialogId.indexOf(':'));
@@ -130,7 +126,7 @@ public final class EditSessions {
         try {
             spec = DrawnFiles.read(dir.toPath());
         } catch (Exception e) {
-            say(sender, "<red>" + path + "/" + DrawnFiles.SOURCE + " could not be read: " + Text.MM.escapeTags(String.valueOf(e.getMessage())));
+            Messages.tell(sender, "commands.edit-not-read", "file", path + "/" + DrawnFiles.SOURCE, "error", e.getMessage());
             return;
         }
         EditWire.Open request = new EditWire.Open();
@@ -145,24 +141,23 @@ public final class EditSessions {
         String body = GSON.toJson(request);
         UUID opener = sender instanceof Player p ? p.getUniqueId() : null;
         boolean fresh = spec == null;
-        say(sender, (fresh ? "Starting <white>" + dialogId + "</white>" : "Opening <white>" + dialogId + "</white>") + " in the dialog editor...");
+        Messages.tell(sender, fresh ? "commands.edit-starting" : "commands.edit-opening", "dialog", dialogId);
 
         Tasks.async(plugin, () -> {
             try {
                 EditWire.Opened opened = GSON.fromJson(request("POST", "/api/rpengine/session", body, null), EditWire.Opened.class);
                 String link = opened.url == null ? "" : opened.url;
-                if (!link.startsWith("https://") && !link.startsWith("http://")) throw new IOException("Studio answered with no link");
+                if (!link.startsWith("https://") && !link.startsWith("http://")) throw new IOException(Messages.line("problems.no-link"));
                 sessions.put(opened.id, new Live(opened.id, opened.pullToken, parse(opened.expiresAt), dir, name, dialogId, opener, opened.revision));
                 ensurePolling();
                 // The link goes in as a click event, never into the MiniMessage: it came over the network.
-                Component editor = Text.MM.deserialize("<hover:show_text:'Open the dialog editor'><#3670f8><u>open the editor</u></#3670f8></hover>")
+                Component editor = Text.MM.deserialize(Messages.get("commands.edit-link-button"))
                         .clickEvent(ClickEvent.openUrl(link));
                 Tasks.global(plugin, () -> Platform.send(sender, Text.MM.deserialize(
-                        "<#3670f8>Dialog Engine</#3670f8> <dark_gray>»</dark_gray> <gray>Edit <white>" + dialogId + "</white>: "
-                                + "<editor><dark_gray>. The link works once and lasts three hours; press Send to server to bring it back here.</dark_gray>",
+                        Messages.get("commands.edit-link", "dialog", dialogId),
                         Placeholder.component("editor", editor))));
             } catch (Exception e) {
-                Tasks.global(plugin, () -> say(sender, "<red>Could not open the editor: " + Text.MM.escapeTags(String.valueOf(e.getMessage()))));
+                Tasks.global(plugin, () -> Messages.tell(sender, "commands.edit-failed", "error", e.getMessage()));
             }
         });
     }
@@ -207,7 +202,7 @@ public final class EditSessions {
         String expected = plugin.getDataFolder().toPath().relativize(live.file.toPath()).toString().replace('\\', '/');
         if (pull.dialog == null || pull.dialog.spec == null || pull.dialog.built == null || pull.dialog.built.isEmpty()
                 || !expected.equals(pull.dialog.path) || !live.key.equals(pull.dialog.key)) {
-            say(tell, "<red>The editor sent back something for a different dialog; nothing was written.");
+            Messages.tell(tell, "commands.edit-other-dialog");
             return;
         }
         // What the edit makes clicks run that the dialog did not before, said out
@@ -221,21 +216,20 @@ public final class EditSessions {
         try {
             DrawnFiles.writeDrawing(live.file.toPath(), pull, true);
         } catch (Exception e) {
-            say(tell, "<red>Could not write " + Text.MM.escapeTags(expected) + ": " + Text.MM.escapeTags(String.valueOf(e.getMessage())));
+            Messages.tell(tell, "commands.edit-not-written", "file", expected, "error", e.getMessage());
             return;
         }
         sessions.computeIfPresent(live.id, (k, v) -> v.withApplied(pull.revision));
         engine.reload();
         engine.drawnPack.sendAll();
         List<String> problems = engine.drawn.problems.stream().filter(p -> p.contains(live.dialogId.replace(':', '/'))).toList();
-        say(tell, "Saved <white>" + live.dialogId + "</white> from the editor"
-                + (problems.isEmpty() ? ". <click:run_command:'/de open " + live.dialogId + "'><#3670f8><u>Open it</u></#3670f8></click>" : ", with problems:"));
-        for (String p : problems) Platform.send(tell, Text.MM.deserialize("<yellow> - </yellow><gray>" + Text.MM.escapeTags(p)));
+        Messages.tell(tell, problems.isEmpty() ? "commands.edit-saved" : "commands.edit-saved-with-problems", "dialog", live.dialogId);
+        for (String p : problems) Messages.tell(tell, "commands.problem", "problem", p);
         if (!added.isEmpty()) {
-            say(tell, "Its clicks now also run:");
+            Messages.tell(tell, "commands.edit-now-runs");
             for (String c : added) {
-                Platform.send(tell, Text.MM.deserialize("<yellow> - </yellow><white>" + Text.MM.escapeTags(c)));
-                plugin.getLogger().info(live.dialogId + " was edited to run: " + c);
+                Messages.tell(tell, "commands.edit-command", "command", c);
+                plugin.getLogger().info(Messages.console("edited-to-run", "dialog", live.dialogId, "command", c));
             }
         }
     }
@@ -253,11 +247,11 @@ public final class EditSessions {
         try {
             spec = DrawnFiles.read(dir.toPath());
         } catch (Exception e) {
-            done.accept(DrawnFiles.SOURCE + " could not be read: " + e.getMessage());
+            done.accept(Messages.line("problems.source-not-read", "file", DrawnFiles.SOURCE, "error", e.getMessage()));
             return;
         }
         if (spec == null) {
-            done.accept("there is no " + DrawnFiles.SOURCE);
+            done.accept(Messages.line("problems.no-source", "file", DrawnFiles.SOURCE));
             return;
         }
         String name = dialogId.substring(dialogId.indexOf(':') + 1);
@@ -276,10 +270,10 @@ public final class EditSessions {
             String error = null;
             try {
                 EditWire.Pull pull = GSON.fromJson(request("POST", "/api/rpengine/build", body, null), EditWire.Pull.class);
-                if (pull.dialog == null || pull.dialog.built == null || pull.dialog.built.isEmpty()) throw new IOException("Studio drew nothing");
+                if (pull.dialog == null || pull.dialog.built == null || pull.dialog.built.isEmpty()) throw new IOException(Messages.line("problems.drew-nothing"));
                 DrawnFiles.writeDrawing(dir.toPath(), pull, false);
             } catch (Gone gone) {
-                error = "this Studio cannot redraw dialogs yet";
+                error = Messages.line("problems.cannot-redraw");
             } catch (Exception e) {
                 error = String.valueOf(e.getMessage());
             }
@@ -332,7 +326,7 @@ public final class EditSessions {
             long total = 0;
             while ((n = in.read(buf)) > 0) {
                 total += n;
-                if (total > 4 * 1024 * 1024) throw new IOException("answer too big");
+                if (total > 4 * 1024 * 1024) throw new IOException(Messages.line("problems.answer-too-big"));
                 out.write(buf, 0, n);
             }
             return out.toString(StandardCharsets.UTF_8);

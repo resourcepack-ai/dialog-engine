@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.yaml;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import ai.resourcepack.dialogruntime.DialogHiddenButton;
 import ai.resourcepack.dialogruntime.DialogPackets;
 import ai.resourcepack.dialogs.core.Engine;
@@ -317,7 +318,7 @@ public final class Renderer {
         String name = (colon < 0 ? rest : rest.substring(0, colon)).trim().toLowerCase(Locale.ROOT);
         String argument = colon < 0 ? "" : rest.substring(colon + 1).trim();
         if (!engine.hasItem(name)) {
-            engine.warnOnce(s.dialogId + " shows item " + API_ITEM + name + ", which no plugin provides; it is left out");
+            engine.warnOnce(Messages.console("no-such-item", "dialog", s.dialogId, "item", API_ITEM + name));
             return null;
         }
         ItemStack provided = engine.providedItem(name, argument, s);
@@ -558,7 +559,7 @@ public final class Renderer {
                     entries.add(entry);
                 }
                 if (entries.isEmpty()) {
-                    engine.warnOnce(scope.dialogId + " input " + in.key() + " has no options to show; it is left out");
+                    engine.warnOnce(Messages.console("no-options-shown", "dialog", scope.dialogId, "input", in.key()));
                     return null;
                 }
                 optionLabels.put(in.key(), labels);

@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.core.click;
 
+import ai.resourcepack.dialogs.core.text.Messages;
 import ai.resourcepack.common.scheduler.Tasks;
 import ai.resourcepack.dialogs.api.ActionHandler;
 import ai.resourcepack.dialogs.core.Engine;
@@ -133,13 +134,13 @@ public final class Actions {
                 if (!builtIn(ctx, tag, arg, rawArg)) {
                     ActionHandler handler = engine.customAction(tag);
                     if (handler == null) {
-                        engine.warnOnce(ctx.def.id() + " has an action [" + tag + "] that nothing provides");
+                        engine.warnOnce(Messages.console("no-such-action", "dialog", ctx.def.id(), "action", tag));
                         continue;
                     }
                     handler.run(ctx, arg);
                 }
             } catch (RuntimeException e) {
-                engine.plugin().getLogger().log(Level.WARNING, "Action [" + tag + "] on " + ctx.def.id() + " failed", e);
+                engine.plugin().getLogger().log(Level.WARNING, Messages.console("action-failed", "action", tag, "dialog", ctx.def.id()), e);
                 // A command that threw has failed as surely as one that said so.
                 if (command) failed(ctx, tag, arg);
             }
@@ -154,7 +155,7 @@ public final class Actions {
             try {
                 ran = Bukkit.dispatchCommand(Bukkit.getConsoleSender(), stripSlash(arg));
             } catch (RuntimeException e) {
-                engine.plugin().getLogger().log(Level.WARNING, "Action [console] on " + ctx.def.id() + " failed", e);
+                engine.plugin().getLogger().log(Level.WARNING, Messages.console("console-action-failed", "dialog", ctx.def.id()), e);
                 ran = false;
             }
             boolean ok = ran;
@@ -197,22 +198,19 @@ public final class Actions {
      */
     private void refuse(ClickCtx ctx, String key) {
         ctx.stop();
-        engine.warnOnce(ctx.def.id() + ": a command was not run because {" + key + "} held typed text with more than"
-                + " letters, numbers, _ . and - in it. Where that is safe, write {" + key + "|raw}, or |json or |snbt"
-                + " inside a quoted string.");
+        engine.warnOnce(Messages.console("unsafe-value", "dialog", ctx.def.id(), "name", key));
         Defs.InputDef input = null;
         for (Defs.InputDef in : ctx.def.inputs()) {
             if (in.key().equals(key)) input = in;
         }
         String label = input == null ? "" : Text.plain(input.label(), ctx.scope());
         if (label.isBlank()) label = key;
-        String message = engine.message("unsafe-value", "{label} can only have letters, numbers, _ . and - in it.")
-                .replace("{label}", label);
+        String message = Messages.get("players.unsafe-value", "label", Messages.markup(label));
         if (input != null) {
             ctx.set("error", message, false);
             ctx.refresh();
         } else {
-            Platform.send(ctx.player, Text.MM.deserialize(engine.validationFormat().replace("{error}", message)));
+            Messages.tell(ctx.player, "players.validation-format", "error", Messages.markup(message));
         }
     }
 
@@ -228,8 +226,8 @@ public final class Actions {
         ctx.stop();
         // A player's own command has already told them why (unknown command, the error).
         if (!tag.equals("console")) return;
-        engine.plugin().getLogger().warning(ctx.def.id() + ": [console] " + command + " failed, so the actions after it did not run");
-        Platform.send(ctx.player, Text.MM.deserialize(engine.message("command-failed", "<red>That didn't work, so nothing more was done.")));
+        engine.plugin().getLogger().warning(Messages.console("console-command-failed", "dialog", ctx.def.id(), "command", command));
+        Messages.tell(ctx.player, "players.command-failed");
     }
 
     /** A text action's words: MiniMessage as filled, or the JSON component the line holds, filled after it is parsed. */
@@ -322,14 +320,13 @@ public final class Actions {
                 // Mixed in with other actions, so it cannot be the button's own click:
                 // hand the link over in chat instead.
                 String url = arg.startsWith("http://") || arg.startsWith("https://") ? arg : "https://" + arg;
-                Platform.send(p, Text.MM.deserialize(engine.message("link", "<gray>Open: <aqua><u>{url}</u></aqua>")
-                        .replace("{url}", Text.MM.escapeTags(url))).clickEvent(ClickEvent.openUrl(url)));
+                Platform.send(p, Text.MM.deserialize(Messages.get("players.link", "url", url)).clickEvent(ClickEvent.openUrl(url)));
             }
-            case "copy", "suggest" -> engine.warnOnce(ctx.def.id() + ": [" + tag + "] only works as a button's only action");
+            case "copy", "suggest" -> engine.warnOnce(Messages.console("action-not-alone", "dialog", ctx.def.id(), "action", tag));
             case "permission" -> {
                 // [permission] node: stop here unless the player has it.
                 if (!arg.isEmpty() && !p.hasPermission(arg)) {
-                    Platform.send(p, Text.MM.deserialize(engine.message("no-permission", "<red>You can't do that.")));
+                    Messages.tell(p, "players.no-permission");
                     ctx.stop();
                 }
             }
