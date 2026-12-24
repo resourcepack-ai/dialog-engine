@@ -67,6 +67,7 @@ Every node is op-only by default.
 | `dialogengine.pack.notify` | Being told the address players download the drawn dialogs' pack from, when it fails to load for you |
 | `dialogengine.samples` | Opening the sample dialogs |
 | `dialogengine.update` | Being told on joining that a newer Dialog Engine is out |
+| `dialogengine.shaders` | Being told when the drawn dialog pack's text shader was merged with another plugin's, or clashes with one |
 | `dialogengine.admin` | All of the above, in one node |
 
 A dialog's own `permission:` (who may open it with its command) and a
@@ -107,13 +108,13 @@ Every folder in `dialogs/` is a namespace, and every key in a `.yml` file in
 it is a dialog: `welcome` in `dialogs/samples/menus.yml` is
 `samples:welcome`. Files sitting directly in `dialogs/` are in the namespace
 `server`. Text is [MiniMessage](https://docs.advntr.dev/minimessage/format.html),
-in which `❤`, `\U0001F600` and `\u{1F600}` are the character they name (a
-symbol, or a resource pack's glyph such as ``); leave such a text
+in which `\u2764`, `\U0001F600` and `\u{1F600}` are the character they name (a
+symbol, or a resource pack's glyph such as `\uE001`); leave such a text
 unquoted or in single quotes, since in double quotes YAML reads the escape
 itself and refuses `\u{...}`. Any text
 can instead be the game's own JSON text component, the format `/tellraw` and
 Paper use, when the whole of it is one:
-`'{"text":"","font":"myicons:icons"}'` or
+`'{"text":"\uE001","font":"myicons:icons"}'` or
 `'[{"text":"★ ","color":"gold"},"Shop"]'`. Placeholders work inside its
 strings; in a click's command, or any string that is not words, a value a
 player typed goes in only if it is a name. JSON the game cannot read is
