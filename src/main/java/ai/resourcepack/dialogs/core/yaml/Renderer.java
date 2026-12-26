@@ -326,7 +326,7 @@ public final class Renderer {
         return overlaid(stackJson(provided), b, s);
     }
 
-    /** A plugin's stack with the entry's own name, lore, model, custom model data, glint and amount put over it. */
+    /** A plugin's stack with the entry's own name, lore, model, custom model data, dye, glint and amount put over it. */
     static JsonObject overlaid(JsonObject stack, BodyDef b, Scope s) {
         JsonObject components = stack.has("components") && stack.get("components").isJsonObject()
                 ? stack.getAsJsonObject("components") : new JsonObject();
@@ -396,7 +396,7 @@ public final class Renderer {
         return out;
     }
 
-    /** The components the entry itself writes: its name, lore, model, custom model data and glint. */
+    /** The components the entry itself writes: its name, lore, model, custom model data, dye and glint. */
     private static void written(BodyDef b, Scope s, JsonObject components) {
         if (b.name() != null) {
             components.add("minecraft:custom_name", Text.json(Text.component(b.name(), s).decoration(TextDecoration.ITALIC, false)));
@@ -414,6 +414,11 @@ public final class Renderer {
         }
         JsonObject modelData = b.modelData().json(v -> Text.fill(v, s, Text.Mode.RAW));
         if (modelData != null) components.add("minecraft:custom_model_data", modelData);
+        if (b.dyedColor() != null) {
+            // Left out when it is not a colour once filled, so a plugin's own dye, or the model's default, shows.
+            Integer rgb = Defs.ModelData.color(Text.fill(b.dyedColor(), s, Text.Mode.RAW).trim());
+            if (rgb != null) components.addProperty("minecraft:dyed_color", rgb);
+        }
         if (b.glow()) components.addProperty("minecraft:enchantment_glint_override", true);
     }
 

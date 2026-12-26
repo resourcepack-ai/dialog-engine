@@ -367,36 +367,42 @@ public final class Loader {
 
     private BodyDef body(Object raw, String source, String id) {
         if (raw instanceof String text) {
-            return new BodyDef(BodyKind.TEXT, text, 200, null, null, null, List.of(), null, Defs.ModelData.NONE, 1, false, true, true, 16, 16, null, null, null);
+            return new BodyDef(BodyKind.TEXT, text, 200, null, null, null, List.of(), null, Defs.ModelData.NONE, null, 1, false, true, true, 16, 16, null, null, null);
         }
         if (!(raw instanceof Map<?, ?> map)) return null;
         ConfigurationSection b = section(map);
         if (b.contains("item") || b.contains("head")) {
-            return new BodyDef(BodyKind.ITEM, null, 200,
-                    b.getString("item", b.contains("head") ? "player_head" : "paper"),
-                    b.getString("head"),
-                    b.getString("name"),
-                    b.getStringList("lore"),
-                    b.getString("model"),
-                    modelData(b),
-                    // 0 when not written: a plugin's item then keeps its own count.
-                    b.contains("amount") ? Math.max(1, Math.min(99, b.getInt("amount", 1))) : 0,
-                    b.getBoolean("glow", false),
-                    b.getBoolean("tooltip", true),
-                    b.getBoolean("decorations", true),
-                    clamp(b.getInt("width", 16), 1, 256),
-                    clamp(b.getInt("height", 16), 1, 256),
-                    joined(b, "description"),
-                    condition(b),
-                    forEach(b));
+            return itemBody(b);
         }
         String text = joined(b, "text");
         if (text == null) {
             problems.add(Messages.line("problems.empty-body", "file", source, "dialog", id));
             return null;
         }
-        return new BodyDef(BodyKind.TEXT, text, clamp(b.getInt("width", 200), 1, 1024), null, null, null, List.of(), null, Defs.ModelData.NONE,
+        return new BodyDef(BodyKind.TEXT, text, clamp(b.getInt("width", 200), 1, 1024), null, null, null, List.of(), null, Defs.ModelData.NONE, null,
                 1, false, true, true, 16, 16, null, condition(b), forEach(b));
+    }
+
+    /** A body entry that shows an item. */
+    static BodyDef itemBody(ConfigurationSection b) {
+        return new BodyDef(BodyKind.ITEM, null, 200,
+                b.getString("item", b.contains("head") ? "player_head" : "paper"),
+                b.getString("head"),
+                b.getString("name"),
+                b.getStringList("lore"),
+                b.getString("model"),
+                modelData(b),
+                b.getString("dyed-color"),
+                // 0 when not written: a plugin's item then keeps its own count.
+                b.contains("amount") ? Math.max(1, Math.min(99, b.getInt("amount", 1))) : 0,
+                b.getBoolean("glow", false),
+                b.getBoolean("tooltip", true),
+                b.getBoolean("decorations", true),
+                clamp(b.getInt("width", 16), 1, 256),
+                clamp(b.getInt("height", 16), 1, 256),
+                joined(b, "description"),
+                condition(b),
+                forEach(b));
     }
 
     private InputDef input(ConfigurationSection in, String source, String id) {

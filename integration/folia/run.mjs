@@ -63,6 +63,28 @@ const DIALOGS = {
     "    - second",
     "",
   ].join("\n"),
+  // The README's dyed-color: example: an input picks the colour of a native body item.
+  "folia/dye.yml": [
+    "dye:",
+    "  title: Dye",
+    "  inputs:",
+    "    - key: color",
+    "      type: options",
+    "      options:",
+    "        - \"#ff5555\": Red",
+    "        - \"#5555ff\": Blue",
+    "  body:",
+    "    - item: paper",
+    "      model: myserver:cape",
+    "      dyed-color: \"{color}\"",
+    "      width: 48",
+    "      height: 48",
+    "  buttons:",
+    "    - label: Preview",
+    "      actions:",
+    "        - \"[refresh]\"",
+    "",
+  ].join("\n"),
   // The events a plugin hears (EventProbe logs them): every way a dialog closes, and a click named by [event].
   "folia/events.yml": [
     "events:",

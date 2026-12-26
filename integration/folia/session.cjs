@@ -119,15 +119,18 @@ function drawnClicks(dialog) {
 
 /**
  * What the client sends for a dynamic/custom button: the id and the
- * additions as NBT, length-prefixed. Written by hand, since this protocol library knows the
+ * additions, with the inputs' values beside them, as NBT, length-prefixed. Written by hand, since this protocol library knows the
  * packet's id (0x41) but not its fields.
  */
-function click(bot, token) {
+function click(bot, token, inputs = {}) {
   const proto = bot._client.serializer.proto;
   const id = proto.createPacketBuffer("varint", 0x41);
   const key = proto.createPacketBuffer("string", "dialogengine:click");
   const tag = proto.createPacketBuffer("anonymousNbt", {
-    type: "compound", name: "", value: { dialogengine_click: { type: "string", value: token } },
+    type: "compound", name: "", value: {
+      dialogengine_click: { type: "string", value: token },
+      ...Object.fromEntries(Object.entries(inputs).map(([k, value]) => [k, { type: "string", value }])),
+    },
   });
   // The tag is length-prefixed (at most 64 KiB).
   const length = proto.createPacketBuffer("varint", tag.length);
@@ -191,6 +194,25 @@ function click(bot, token) {
   if (shown) click(far, tokenFor(shown, "Next"));
   const next = await nextDialog(far, n);
   check("an [open] action shows the next dialog", !!next && JSON.stringify(next).includes("second"));
+
+  // ---- a native body item dyed by an input -------------------------------
+  const cape = (dialog) => {
+    const body = dialog && [dialog.body].flat().find((b) => b && b.type === "minecraft:item");
+    return body && { ...body.item.components, width: body.width };
+  };
+  n = far.dialogs.length;
+  consoleCmd("de open folia:dye FarBot");
+  shown = await nextDialog(far, n);
+  far.say("dye first:", JSON.stringify(shown));
+  check("a body item is the game's own item, with its model", cape(shown)?.["minecraft:item_model"] === "myserver:cape" && cape(shown).width === 48);
+  n = far.dialogs.length;
+  if (shown) click(far, tokenFor(shown, "Preview"), { color: "#5555ff" });
+  shown = await nextDialog(far, n);
+  far.say("dye picked:", JSON.stringify(shown));
+  check("dyed-color: is the colour the player picked", cape(shown)?.["minecraft:dyed_color"] === 0x5555ff);
+  n = far.dialogs.length;
+  consoleCmd("de open folia:next FarBot");
+  await nextDialog(far, n);
 
   // ---- the events a plugin hears (EventProbe logs them) -----------------
   const events = async () => {

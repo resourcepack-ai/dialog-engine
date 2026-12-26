@@ -15,8 +15,8 @@ import org.bukkit.inventory.ItemStack;
  * row of a {@code for-each}: {@code item: "api.shop:{row.id}"}.
  *
  * <p>The entry's own {@code name:}, {@code lore:}, {@code amount:},
- * {@code model:}, {@code custom-model-data:} and {@code glow:}, where it has
- * them, are put over the item you return; {@code description:},
+ * {@code model:}, {@code custom-model-data:}, {@code dyed-color:} and
+ * {@code glow:}, where it has them, are put over the item you return; {@code description:},
  * {@code width:}, {@code height:}, {@code tooltip:} and {@code decorations:}
  * work as they do for any item.
  *

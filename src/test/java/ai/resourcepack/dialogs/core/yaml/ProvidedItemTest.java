@@ -26,7 +26,7 @@ class ProvidedItemTest {
 
     private static Defs.BodyDef entry(String name, List<String> lore, String model, int amount, boolean glow) {
         return new Defs.BodyDef(Defs.BodyKind.ITEM, null, 200, "api.shop:{gem}", null, name, lore, model,
-                Defs.ModelData.NONE, amount, glow, true, true, 16, 16, null, null, null);
+                Defs.ModelData.NONE, null, amount, glow, true, true, 16, 16, null, null, null);
     }
 
     @Test
@@ -44,6 +44,31 @@ class ProvidedItemTest {
         assertTrue(components.get("minecraft:custom_name").toString().contains("ruby"));
         assertTrue(components.has("minecraft:lore"));
         assertTrue(components.get("minecraft:enchantment_glint_override").getAsBoolean());
+    }
+
+    /** The dye an entry written as YAML with this dyed-color: puts over a plugin's item already dyed 255. */
+    private static int dye(Object written) {
+        JsonObject stack = ruby();
+        stack.getAsJsonObject("components").addProperty("minecraft:dyed_color", 255);
+        Defs.BodyDef def = Loader.itemBody(Loader.section(Map.of("item", "api.shop", "dyed-color", written)));
+        Scope scope = new Scope(null, null, "test:dialog", Map.of("color", "#ff8800", "empty", ""), Set.of(), null, null);
+        return Renderer.overlaid(stack, def, scope).getAsJsonObject("components").get("minecraft:dyed_color").getAsInt();
+    }
+
+    @Test
+    void aDyedColorIsAHexColourANumberOrAPlaceholder() {
+        assertEquals(0xFF8800, dye("#ff8800"));
+        assertEquals(0xFF8800, dye(0xFF8800));
+        assertEquals(0xFF8800, dye("{color}"));
+        assertEquals(0, dye("#000000"));
+    }
+
+    @Test
+    void whatIsNoColourLeavesTheItemsOwnDye() {
+        assertEquals(255, dye("{empty}"));
+        assertEquals(255, dye("{nobody_answers}"));
+        assertEquals(255, dye("orange"));
+        assertEquals(255, dye(0x1000000));
     }
 
     @Test

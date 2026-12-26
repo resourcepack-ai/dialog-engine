@@ -24,6 +24,7 @@ sent 3,000 blocks away, so the two are in different regions. Then:
 - button clicks, sent as the game's own `custom_click_action` packet: a
   `[console]` action and what follows it, a `[delay]`, an `[open]`, and a
   failing console command that has to stop the actions after it
+- a body item sent as the game's own, dyed the colour an input picked
 - a drawn dialog (the samples' Social menu), its pack, a page turn and a setting
 - `/de reload` typed by a player and by the console
 - the API's events, as a plugin hears them: `probe/EventProbe.java` is

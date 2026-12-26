@@ -106,6 +106,7 @@ public final class Defs {
             List<String> lore,
             String model,
             ModelData modelData,
+            String dyedColor,
             int amount,
             boolean glow,
             boolean tooltip,
@@ -180,7 +181,7 @@ public final class Defs {
         }
 
         /** An RGB colour, {@code #rrggbb} or a number up to 0xFFFFFF. */
-        private static Integer color(String v) {
+        static Integer color(String v) {
             try {
                 int rgb = v.startsWith("#") && v.length() == 7 ? Integer.parseInt(v.substring(1), 16) : Integer.parseInt(v);
                 return rgb >= 0 && rgb <= 0xFFFFFF ? rgb : null;
