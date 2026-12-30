@@ -7,3 +7,5 @@ depend: [DialogEngine]
 commands:
   probetp: {}
   probechest: {}
+  probe:
+    description: Openings a plugin holds on to

@@ -6,6 +6,7 @@ import ai.resourcepack.dialogs.api.ActionHandler;
 import ai.resourcepack.dialogs.api.DialogContext;
 import ai.resourcepack.dialogs.api.DialogEngineAPI;
 import ai.resourcepack.dialogs.api.DialogInfo;
+import ai.resourcepack.dialogs.api.DialogOpening;
 import ai.resourcepack.dialogs.api.ItemProvider;
 import ai.resourcepack.dialogs.api.ListProvider;
 import ai.resourcepack.dialogs.api.PlaceholderResolver;
@@ -516,6 +517,7 @@ public final class Engine implements DialogEngineAPI {
         onWaitingScreen.remove(player.getUniqueId());
         clickRate.remove(player.getUniqueId());
         answered.remove(player.getUniqueId());
+        onKey.remove(player.getUniqueId());
         clicks.forget(player.getUniqueId());
         quick.forget(player.getUniqueId());
     }
@@ -593,10 +595,30 @@ public final class Engine implements DialogEngineAPI {
      * The same dialog again (a refresh, a page, a setting) is not a close.
      */
     public void onScreen(Player player, Session session) {
+        session.opening.on(this);
         Session before = onScreen.put(player.getUniqueId(), session);
         if (before != null && !before.dialogId.equals(session.dialogId)) {
             fireClose(player, before, DialogCloseEvent.Reason.REPLACED, null, session.dialogId);
         }
+    }
+
+    /** What each player last pressed a button in on the Quick Actions key's copy of a dialog: {@link #pinnedOpening}. */
+    private final Map<UUID, Opening> onKey = new ConcurrentHashMap<>();
+
+    /** The opening a click on a pinned copy is in: the one its last click was, while that is still up, else a new one. */
+    private Opening pinnedOpening(Player player, Session copy) {
+        return onKey.compute(player.getUniqueId(), (k, last) -> {
+            if (last != null && last.isCurrent() && last.dialogId().equals(copy.dialogId)) return last;
+            Opening opened = new Opening(k, copy.dialogId);
+            opened.on(this);
+            opened.drawn(copy.values);
+            return opened;
+        });
+    }
+
+    /** The session on a player's screen, or null. */
+    Session screenOf(UUID player) {
+        return onScreen.get(player);
     }
 
     /** A dialog the engine does not keep as open (raw JSON) took the screen: the one there before went. */
@@ -627,7 +649,7 @@ public final class Engine implements DialogEngineAPI {
         if (DialogCloseEvent.getHandlerList().getRegisteredListeners().length == 0) return;
         Map<String, String> values = Collections.unmodifiableMap(new LinkedHashMap<>(gone.values));
         Runnable fire = () -> Bukkit.getPluginManager().callEvent(new DialogCloseEvent(player, gone.dialogId, values,
-                settings(player, gone.dialogId), reason, buttonId, next));
+                settings(player, gone.dialogId), reason, buttonId, next, gone.opening));
         // A close can come from a network thread (a failed click) or another region: the event is the player's.
         if (Tasks.owns(player)) fire.run();
         else Tasks.on(plugin, player, fire);
@@ -662,8 +684,9 @@ public final class Engine implements DialogEngineAPI {
         if (!player.getUniqueId().equals(session.viewer)) return false;
         if (drawn.has(session.dialogId)) {
             if (!player.isOnline()) return false;
+            session.takeBackLent();
             if (awaitPack(player, session, reopened)) return true;
-            DialogOpenEvent event = new DialogOpenEvent(player, session.dialogId, session.values, reopened);
+            DialogOpenEvent event = new DialogOpenEvent(player, session.dialogId, session.values, reopened, session.opening);
             Bukkit.getPluginManager().callEvent(event);
             if (event.isCancelled() || !drawn.show(player, session, reopened)) return false;
             sessions.put(player.getUniqueId(), session);
@@ -680,7 +703,7 @@ public final class Engine implements DialogEngineAPI {
         // Its button is hidden by the drawn pack's sprite shader: without the pack it shows as a sliver.
         if (def.hideButton() && awaitPack(player, session, reopened)) return true;
         def.defaults().forEach(session.values::putIfAbsent);
-        DialogOpenEvent event = new DialogOpenEvent(player, def.id(), session.values, reopened);
+        DialogOpenEvent event = new DialogOpenEvent(player, def.id(), session.values, reopened, session.opening);
         Bukkit.getPluginManager().callEvent(event);
         if (event.isCancelled()) return false;
         try {
@@ -699,6 +722,7 @@ public final class Engine implements DialogEngineAPI {
             shown.put(player.getUniqueId(), drawing);
             shownAfter.put(player.getUniqueId(), sentAs);
             // A raw JSON dialog never calls back, so nothing would ever say it closed: it is not kept as open.
+            session.opening.drawn(session.values);
             if (def.json() == null) onScreen(player, session);
             else replacedBy(player, def.id());
             onWaitingScreen.remove(player.getUniqueId());
@@ -781,12 +805,15 @@ public final class Engine implements DialogEngineAPI {
      * {@code if:}) is asked again, because a button can be pressed up to
      * {@code click-lifetime-minutes} later and the answer may have changed.
      */
-    public void onClick(Player player, long drawing, DialogDef def, ButtonDef button, Session session, String alias, Map<String, String> row,
+    public void onClick(Player player, long drawing, DialogDef def, ButtonDef button, Session bound, String alias, Map<String, String> row,
                  List<InputDef> inputs, Map<String, Map<String, String>> optionLabels, Clicks.Payload view) {
         if (!Tasks.owns(player)) {
-            Tasks.on(plugin, player, () -> onClick(player, drawing, def, button, session, alias, row, inputs, optionLabels, view));
+            Tasks.on(plugin, player, () -> onClick(player, drawing, def, button, bound, alias, row, inputs, optionLabels, view));
             return;
         }
+        // A copy on the Quick Actions key is one session however often the key
+        // is pressed: a press after it closed is an opening of its own.
+        Session session = drawing < 0 ? bound.in(pinnedOpening(player, bound)) : bound;
         if (!player.isOnline() || !player.getUniqueId().equals(session.viewer)) return;
         // An old screen (a newer one has been sent, so the player is about to see
         // it, and closing would close that), or too many clicks: nothing happens.
@@ -881,7 +908,7 @@ public final class Engine implements DialogEngineAPI {
         ctx.named(list);
         // The buttons Escape presses: the exit button, and a confirmation's cancel.
         ctx.exit(button == def.exit() || (def.type() == Defs.Type.CONFIRMATION && def.buttons().size() > 1 && button == def.buttons().get(1)));
-        DialogClickEvent event = new DialogClickEvent(ctx, list);
+        DialogClickEvent event = new DialogClickEvent(ctx, list, Map.of(), false, session.opening);
         Bukkit.getPluginManager().callEvent(event);
         if (event.isCancelled()) {
             ctx.finish();
@@ -1053,6 +1080,12 @@ public final class Engine implements DialogEngineAPI {
     }
 
     @Override
+    public Optional<DialogOpening> opening(Player player) {
+        Session s = player == null ? null : onScreen.get(player.getUniqueId());
+        return s == null ? Optional.empty() : Optional.of(s.opening);
+    }
+
+    @Override
     public Optional<String> current(Player player) {
         Session s = sessions.get(player.getUniqueId());
         return s == null ? Optional.empty() : Optional.of(s.dialogId);
@@ -1150,6 +1183,7 @@ public final class Engine implements DialogEngineAPI {
         }
         // A plugin's value, read as MiniMessage like one passed to open.
         s.untrusted.remove(key);
+        s.own(key);
         return true;
     }
 

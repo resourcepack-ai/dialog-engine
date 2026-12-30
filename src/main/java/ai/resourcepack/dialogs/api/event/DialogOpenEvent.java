@@ -1,5 +1,6 @@
 package ai.resourcepack.dialogs.api.event;
 
+import ai.resourcepack.dialogs.api.DialogOpening;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.HandlerList;
@@ -19,13 +20,24 @@ public final class DialogOpenEvent extends PlayerEvent implements Cancellable {
     private final String dialogId;
     private final Map<String, String> values;
     private final boolean reopened;
+    private final DialogOpening opening;
     private boolean cancelled;
 
     public DialogOpenEvent(Player player, String dialogId, Map<String, String> values, boolean reopened) {
+        this(player, dialogId, values, reopened, null);
+    }
+
+    public DialogOpenEvent(Player player, String dialogId, Map<String, String> values, boolean reopened, DialogOpening opening) {
         super(player);
         this.dialogId = dialogId;
         this.values = values;
         this.reopened = reopened;
+        this.opening = opening;
+    }
+
+    /** The opening this is. A new one is not current until the dialog is on the screen. */
+    public DialogOpening getOpening() {
+        return opening;
     }
 
     public String getDialogId() {

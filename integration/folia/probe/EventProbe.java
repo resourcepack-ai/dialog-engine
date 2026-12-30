@@ -1,7 +1,11 @@
 package probe;
 
 import ai.resourcepack.dialogs.api.event.DialogClickEvent;
+import ai.resourcepack.dialogs.api.DialogEngine;
+import ai.resourcepack.dialogs.api.DialogOpening;
 import ai.resourcepack.dialogs.api.event.DialogCloseEvent;
+import ai.resourcepack.dialogs.api.event.DialogControlEvent;
+import ai.resourcepack.dialogs.api.event.DialogPageChangeEvent;
 import ai.resourcepack.dialogs.api.event.DialogSettingChangeEvent;
 import ai.resourcepack.dialogs.api.event.DialogSlotMoveEvent;
 import org.bukkit.Bukkit;
@@ -33,6 +37,7 @@ public final class EventProbe extends JavaPlugin implements Listener {
     @Override
     public boolean onCommand(org.bukkit.command.CommandSender sender, org.bukkit.command.Command command, String label, String[] args) {
         if (command.getName().equals("probechest")) return chest(args[0]);
+        if (command.getName().equals("probe")) return opening(args);
         org.bukkit.entity.Player player = Bukkit.getPlayerExact(args[0]);
         org.bukkit.World world = Bukkit.getWorld(args[1]);
         if (player == null || world == null) return false;
@@ -65,6 +70,68 @@ public final class EventProbe extends JavaPlugin implements Listener {
             open.run();
         }
         return true;
+    }
+
+    /** Openings held on to, as a plugin waiting for an answer would hold one: by the name the session gives it. */
+    private final Map<String, DialogOpening> kept = new java.util.concurrent.ConcurrentHashMap<>();
+    /** What to do about the next control and page: {@code handle}, {@code silent}, {@code stay} or nothing. */
+    private volatile String answer = "";
+
+    /**
+     * {@code probe open <player> <dialog> [k=v]...}, {@code keep <player> <name>},
+     * {@code answer <what>}, and {@code refresh|replace|close|look <name> [k=v|dialog]...}
+     * on a kept opening. All but {@code open} run on a thread of their own, as
+     * the answer to a database would arrive.
+     */
+    private boolean opening(String[] args) {
+        String name = args[1];
+        Map<String, String> values = new java.util.LinkedHashMap<>();
+        for (String arg : args) if (arg.indexOf('=') > 0) values.put(arg.substring(0, arg.indexOf('=')), arg.substring(arg.indexOf('=') + 1));
+        if (args[0].equals("answer")) {
+            answer = name;
+            log("answering " + name);
+            return true;
+        }
+        if (args[0].equals("open")) {
+            log("opened " + DialogEngine.api().open(Bukkit.getPlayerExact(name), args[2], values));
+            return true;
+        }
+        new Thread(() -> {
+            if (args[0].equals("keep")) {
+                DialogEngine.api().opening(Bukkit.getPlayerExact(name)).ifPresent(o -> kept.put(args[2], o));
+                look(args[2]);
+                return;
+            }
+            DialogOpening o = kept.get(name);
+            switch (args[0]) {
+                case "refresh" -> log("refresh " + name + " " + o.refresh(values));
+                case "replace" -> log("replace " + name + " " + o.replace(args[2], values));
+                case "close" -> log("shut " + name + " " + o.close());
+                default -> look(name);
+            }
+        }, "probe").start();
+        return true;
+    }
+
+    private void look(String name) {
+        DialogOpening o = kept.get(name);
+        log("look " + name + " current=" + o.isCurrent() + " revision=" + o.revision() + " page=" + o.page().orElse("-")
+                + " dropdown=" + o.openDropdown().orElse("-") + " values=" + sorted(o.values()));
+    }
+
+    @EventHandler
+    public void onControl(DialogControlEvent e) {
+        log("control dialog=" + e.getDialogId() + " page=" + e.getPage() + " name=" + e.getName() + " previous=" + e.getPrevious()
+                + " selected=" + e.getSelected() + " repeated=" + e.isRepeated() + " next=" + e.getNextPage() + " outdated=" + e.isOutdated()
+                + " current=" + e.getOpening().isCurrent() + " on=" + thread(e.getPlayer()));
+        if (answer.equals("handle") || answer.equals("silent")) e.setHandled(true);
+        if (answer.equals("handle")) log("turned " + e.getOpening().turnTo(e.getNextPage(), Map.of("sort", e.getSelected())));
+    }
+
+    @EventHandler
+    public void onPage(DialogPageChangeEvent e) {
+        log("page from=" + e.getFromPage() + " to=" + e.getToPage() + " on=" + thread(e.getPlayer()));
+        if (answer.equals("stay")) e.setCancelled(true);
     }
 
     private void log(String line) {

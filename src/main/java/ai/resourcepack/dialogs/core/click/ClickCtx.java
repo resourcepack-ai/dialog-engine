@@ -216,6 +216,7 @@ public final class ClickCtx implements ClickContext {
     void set(String key, String value, boolean untrusted) {
         if (value == null) session.values.remove(key);
         else session.values.put(key, value);
+        session.own(key);
         if (untrusted) session.untrusted.add(key);
         else session.untrusted.remove(key);
     }
@@ -270,7 +271,7 @@ public final class ClickCtx implements ClickContext {
             close();
             return;
         }
-        if (engine.show(player, previous.with(previous.values, previous.untrusted), true)) responded = true;
+        if (engine.show(player, previous.again(), true)) responded = true;
     }
 
     @Override

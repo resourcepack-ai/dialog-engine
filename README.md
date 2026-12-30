@@ -399,6 +399,12 @@ dialogs.close(player);
 dialogs.set(player, "coins", "95");
 dialogs.refresh(player);
 
+// Fetch something, then draw it on the screen that asked for it and no other:
+// false, and nothing drawn, if the player closed it or opened anything since,
+// the same dialog about another item included. Safe from any thread.
+DialogOpening opening = dialogs.opening(player).orElseThrow();
+prices.fetch(id).thenAccept(price -> opening.refresh(Map.of("price", price)));
+
 // A new action: [myplugin:give] diamond 3
 dialogs.registerAction(this, "myplugin:give", (ctx, arg) -> {
     String[] p = arg.split(" ");
@@ -478,6 +484,32 @@ player's settings in the event. Registering an action and naming it there,
 `[myplugin:claim] daily` (or several, `[a] ...; [b] ...`), works as well. A
 command with no brackets is run by the player, as on any dialog.
 
+### Openings and controls
+
+A `DialogOpening` is one time a dialog was opened for one player (0.9.6).
+Refreshes, page turns, dropdowns and settings stay in it, each adding one to
+`revision()`; opening the same dialog again is a new one. It says whether it
+`isCurrent()`, which `page()` and `openDropdown()` are on the screen, and has
+`refresh`, `turnTo` (another page), `replace` (another dialog) and `close`,
+which do nothing once it is over. Every dialog event has it as `getOpening()`.
+
+A click on a drawn dialog's switch, slider, stepper or dropdown fires
+`DialogControlEvent` before anything is done about it, the option already picked
+included. To keep the state yourself, open the dialog with the value, mark the
+event handled (no setting is kept, no page turns, nothing is drawn), and answer:
+
+```java
+dialogs.open(player, "shop:list", Map.of("sort", "price"));
+
+@EventHandler
+public void onControl(DialogControlEvent event) {
+    if (!event.getName().equals("sort")) return;
+    event.setHandled(true);
+    // getNextPage() is the page under the dropdown's list, so this closes the list too
+    event.getOpening().turnTo(event.getNextPage(), Map.of("sort", event.getSelected()));
+}
+```
+
 ### Events
 
 | Event | |
@@ -485,6 +517,8 @@ command with no brackets is run by the player, as on any dialog.
 | `DialogOpenEvent` | A dialog is about to be drawn. Cancellable; `getValues()` can be changed |
 | `DialogClickEvent` | A button was pressed, its inputs passed, its actions not yet run. Cancellable; `getButtonId()`, `getInputs()`, `getSettings()` (a drawn dialog's), `getValues()`, `getActions()` (changeable), `isDrawn()`, and `getContext()` to open, refresh or close |
 | `DialogCloseEvent` | A dialog left the screen. `getReason()`: `EXIT` (the exit button, or Escape, which presses it), `BUTTON`, `REPLACED` (`getNextDialogId()`), `SCREEN` (a container, the death screen, another world), `PLUGIN` or `QUIT`; `getButtonId()`, `getValues()`, `getSettings()` |
+| `DialogControlEvent` | A drawn dialog's switch, slider, stepper or dropdown was clicked: `getName()`, `getPrevious()`, `getSelected()`, `isRepeated()`, `getNextPage()`, `isOutdated()`. `setHandled(true)` leaves it to your plugin |
+| `DialogPageChangeEvent` | A drawn dialog's page is about to turn, or a dropdown's list to open or shut. Cancellable |
 | `DialogSettingChangeEvent` | A drawn dialog's switch, slider or dropdown is about to change a setting. Cancellable |
 | `DialogSlotMoveEvent` | A stack is about to move between a drawn dialog's item slots. Cancellable |
 | `DialogInputErrorEvent` | An input failed its check; the message can be changed |

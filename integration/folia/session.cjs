@@ -337,6 +337,100 @@ function click(bot, token, inputs = {}) {
     !!act && !!picked && await logged(new RegExp(`EVENT click dialog=samples:punish button=act_\\d+ drawn=true inputs=\\{\\} `
       + `settings=\\{[^}]*${picked[1]}=${picked[2]}[^}]*\\} on=owner`), at));
 
+  // ---- openings, and controls a plugin answers ---------------------------
+  // The panel is hand-written (run.mjs), so what it says can be read.
+  const says = (dialog) => (JSON.stringify(dialog).match(/SORT=\w* ITEM=\w*/) || [null])[0];
+  const clickOn = (dialog, word) => (dialog ? drawnClicks(dialog) : []).find((cmd) => cmd.includes(word));
+  /** Clicks what [word] names on [dialog], and answers with what is drawn next, or null for nothing. */
+  const press = async (dialog, word, ms = 1500) => {
+    const k = far.dialogs.length;
+    far.chat(clickOn(dialog, word) || `/no-click-${word}`);
+    return nextDialog(far, k, ms);
+  };
+  const panel = async (values = "") => {
+    const k = far.dialogs.length;
+    consoleCmd(`probe open FarBot folia:panel ${values}`);
+    return nextDialog(far, k, 20000);
+  };
+  /** Runs a probe command and waits for what it logs. */
+  const probe = async (line, re) => {
+    const from = serverLog.length;
+    consoleCmd(`probe ${line}`);
+    return logged(re, from);
+  };
+
+  let sword = await panel("item=sword");
+  check("a drawn dialog opens with its values", says(sword) === "SORT=name ITEM=sword");
+  check("its clicks say which drawing they are from", / ~[0-9a-z]+\.1$/.test(clickOn(sword, "var sort price")));
+  check("an opening is current, at its first drawing",
+    await probe("keep FarBot sword", /look sword current=true revision=1 page=studio:folia_panel dropdown=- /));
+  n = far.dialogs.length;
+  check("another thread refreshes it", await probe("refresh sword item=blade", /refresh sword true/));
+  shown = await nextDialog(far, n);
+  check("and the dialog is drawn with the new value", says(shown) === "SORT=name ITEM=blade");
+  check("as another drawing of the same opening", await probe("look sword", /look sword current=true revision=2 .*item=blade/));
+
+  const axe = await panel("item=axe");
+  check("the same dialog opened again is another opening", await probe("look sword", /look sword current=false .*page=- /));
+  n = far.dialogs.length;
+  check("a refresh of the old one is refused", await probe("refresh sword item=late", /refresh sword false/));
+  check("so is closing or replacing it", await probe("close sword", /shut sword false/) && await probe("replace sword folia:next", /replace sword false/));
+  await wait(500);
+  check("and nothing reached the player", far.dialogs.length === n);
+  at = serverLog.length;
+  check("a click made in the old one does nothing in the new", !await press(sword, "var sort price") && !/EVENT control/.test(serverLog.slice(at)));
+
+  // Left to the engine: every click is heard, a change is kept.
+  at = serverLog.length;
+  shown = await press(axe, "var sort price");
+  check("a control is drawn at what was picked", says(shown) === "SORT=price ITEM=axe");
+  check("DialogControlEvent: what it was, its default included, and what was picked",
+    await logged(/EVENT control dialog=folia:panel page=studio:folia_panel name=sort previous=name selected=price repeated=false next=studio:folia_panel outdated=false current=true on=owner/, at));
+  at = serverLog.length;
+  await press(shown, "var sort price");
+  check("DialogControlEvent: the same pick again is heard, as repeated", await logged(/EVENT control .*previous=price selected=price repeated=true/, at));
+  check("and is no DialogSettingChangeEvent", !/EVENT setting/.test(serverLog.slice(at)));
+  at = serverLog.length;
+  await press(axe, "var sort name");
+  check("a click on an earlier drawing of the same opening is marked outdated", await logged(/EVENT control .*selected=name .*outdated=true/, at));
+
+  // The dropdown's list, a page of its own.
+  shown = far.dialogs[far.dialogs.length - 1];
+  at = serverLog.length;
+  let list = await press(shown, "page studio:folia_panel.main-sort");
+  check("DialogPageChangeEvent: opening a dropdown", await logged(/EVENT page from=studio:folia_panel to=studio:folia_panel.main-sort on=owner/, at));
+  check("an opening says which dropdown is open", await probe("keep FarBot axe", /look axe current=true .*page=studio:folia_panel.main-sort dropdown=sort /));
+  at = serverLog.length;
+  shown = await press(list, "var sort price studio:folia_panel");
+  check("picking from it is a control that turns the page", await logged(/EVENT control .*page=studio:folia_panel.main-sort .*selected=price .*next=studio:folia_panel /, at));
+  check("and the list is shut again", await probe("look axe", /look axe current=true .*page=studio:folia_panel dropdown=- /));
+
+  // Handled: nothing kept, turned or drawn, and the dialog stays.
+  await probe("answer silent", /EVENT answering/);
+  check("a handled control draws nothing", !await press(shown, "var sort name"));
+  check("keeps nothing, and leaves the dialog open", await probe("look axe", /look axe current=true /) && says(await (async () => {
+    const k = far.dialogs.length;
+    consoleCmd("probe refresh axe");
+    return nextDialog(far, k);
+  })()) === "SORT=price ITEM=axe");
+  // Answered by the plugin with its own state, from the open list too.
+  await probe("answer handle", /EVENT answering/);
+  shown = await press(far.dialogs[far.dialogs.length - 1], "var sort name");
+  check("a plugin that keeps the state itself draws it", says(shown) === "SORT=name ITEM=axe");
+  list = await press(shown, "page studio:folia_panel.main-sort");
+  shown = await press(list, "var sort price studio:folia_panel");
+  check("and shuts the list it was picked from", says(shown) === "SORT=price ITEM=axe" && !!clickOn(shown, "page studio:folia_panel.main-sort"));
+  await probe("answer stay", /EVENT answering/);
+  check("DialogPageChangeEvent cancelled: the page stays", !await press(shown, "page studio:folia_panel.main-sort"));
+  await probe("answer none", /EVENT answering/);
+
+  // A click that draws the dialog again must not freeze its controls at what they were.
+  shown = await press(await panel(), "var sort price");
+  shown = await press(shown, " act 1 ");
+  check("a [refresh] click draws the dialog again", says(shown) === "SORT=price ITEM=" || /SORT=price/.test(JSON.stringify(shown)));
+  shown = await press(shown, "var sort name");
+  check("and its controls still move afterwards", /SORT=name/.test(JSON.stringify(shown)));
+
   // ---- reloads from a player and from the console -----------------------
   c = near.chatLog.length;
   near.chat("/de reload");

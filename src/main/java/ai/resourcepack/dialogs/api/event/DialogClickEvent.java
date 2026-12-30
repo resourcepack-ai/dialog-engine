@@ -1,6 +1,7 @@
 package ai.resourcepack.dialogs.api.event;
 
 import ai.resourcepack.dialogs.api.ClickContext;
+import ai.resourcepack.dialogs.api.DialogOpening;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.player.PlayerEvent;
@@ -34,6 +35,7 @@ public final class DialogClickEvent extends PlayerEvent implements Cancellable {
     private final List<String> actions;
     private final Map<String, String> settings;
     private final boolean drawn;
+    private final DialogOpening opening;
     private boolean cancelled;
 
     public DialogClickEvent(ClickContext context, List<String> actions) {
@@ -41,11 +43,25 @@ public final class DialogClickEvent extends PlayerEvent implements Cancellable {
     }
 
     public DialogClickEvent(ClickContext context, List<String> actions, Map<String, String> settings, boolean drawn) {
+        this(context, actions, settings, drawn, null);
+    }
+
+    public DialogClickEvent(ClickContext context, List<String> actions, Map<String, String> settings, boolean drawn,
+                            DialogOpening opening) {
         super(context.viewer());
         this.context = context;
         this.actions = actions;
         this.settings = settings;
         this.drawn = drawn;
+        this.opening = opening;
+    }
+
+    /**
+     * The opening the button was pressed in. Only the drawing on the player's
+     * screen can be pressed, so a click is never from an earlier one.
+     */
+    public DialogOpening getOpening() {
+        return opening;
     }
 
     public String getDialogId() {

@@ -14,6 +14,7 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { createWriteStream } from "node:fs";
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
@@ -22,9 +23,11 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..", "..");
-const WORK = path.join(ROOT, "build", "folia");
+/** Folia, or Paper running the same session: apart, so the two can run at once. */
+const KIND = /paper/i.test(path.basename(process.argv[process.argv.indexOf("--folia") + 1] || "")) && process.argv.includes("--folia") ? "paper" : "folia";
+const WORK = path.join(ROOT, "build", KIND);
 const CACHE = path.join(HERE, "..", ".cache");
-const PORT = 25779;
+const PORT = KIND === "paper" ? 25780 : 25779;
 
 /** The Minecraft this is pinned to: the newest Folia mineflayer speaks well. */
 const MINECRAFT = "1.21.8";
@@ -109,6 +112,40 @@ const DIALOGS = {
     "",
   ].join("\n"),
 };
+
+/**
+ * A drawn dialog written by hand, in Studio's shape (drawn/folia/panel/): one
+ * setting picked on the page and from a dropdown's open list, which is a page
+ * of its own, and two clicks that run actions. No pack: nobody looks at it.
+ */
+const PANEL_YML = [
+  "title: Panel",
+  "document:",
+  "  - onClick: { action: run_command, value: \"[event] ask\" }",
+  "  - onClick: { action: run_command, value: \"[refresh]\" }",
+  "",
+].join("\n");
+const run = (text, command) => ({ text, click_event: { action: "run_command", command } });
+const page = (id, extra) => ({
+  id, name: id,
+  json: {
+    type: "minecraft:notice", title: "Panel", after_action: "none", pause: false,
+    body: [{ type: "minecraft:plain_message", contents: { text: "SORT={sort} ITEM={item}", extra } }],
+    action: { label: "Close", action: { type: "minecraft:run_command", command: "rp page close" } },
+  },
+  vars: [{ name: "sort", values: ["name", "price"], fallback: "name" }],
+});
+const PANEL_JSON = JSON.stringify([
+  page("folia_panel", [
+    run("price", "rp var sort price"), run("name", "rp var sort name"),
+    run("list", "rp page studio:folia_panel.main-sort"),
+    run("ask", "[event] ask"), run("again", "[refresh]"),
+  ]),
+  page("folia_panel.main-sort", [
+    run("price", "rp var sort price studio:folia_panel"), run("name", "rp var sort name studio:folia_panel"),
+    run("shut", "rp page studio:folia_panel"),
+  ]),
+]);
 
 /**
  * What in the server's log means the plugin went wrong. Any stack trace at
@@ -240,6 +277,11 @@ async function prepare(jar) {
     await fs.mkdir(path.dirname(at), { recursive: true });
     await fs.writeFile(at, body);
   }
+  const panel = path.join(WORK, "plugins", "DialogEngine", "drawn", "folia", "panel");
+  await fs.mkdir(panel, { recursive: true });
+  await fs.writeFile(path.join(panel, "dialog.yml"), PANEL_YML);
+  await fs.writeFile(path.join(panel, "dialogs.json"), PANEL_JSON);
+  await fs.writeFile(path.join(panel, ".built"), createHash("sha256").update(PANEL_YML).digest("hex"));
 }
 
 /** Boots the server, runs the session against it, stops it, and hands back the log. */
@@ -262,9 +304,8 @@ function play() {
       if (session) session.stdin.write(chunk);
       if (!started && /Done \(/.test(chunk.toString())) {
         started = true;
-        say("Folia is up. Two players join…");
-        const kind = /paper/i.test(path.basename(foliaArg || "")) ? "paper" : "folia";
-        session = spawn(process.execPath, [path.join(HERE, "session.cjs"), String(PORT), kind], { cwd: HERE });
+        say(`${KIND} is up. Two players join…`);
+        session = spawn(process.execPath, [path.join(HERE, "session.cjs"), String(PORT), KIND], { cwd: HERE });
         readline.createInterface({ input: session.stdout }).on("line", (line) => {
           const console_ = line.match(/^CONSOLE (.*)$/);
           if (console_) {
@@ -322,7 +363,7 @@ async function main() {
     }
   }
   say(`\n${failed ? "FAILED" : "OK"}: ${checks.passed} checks passed, ${checks.failed} failed, `
-    + `${faults.length} faults in the log (build/folia/server.log)`);
+    + `${faults.length} faults in the log (build/${KIND}/server.log)`);
   process.exit(failed ? 1 : 0);
 }
 

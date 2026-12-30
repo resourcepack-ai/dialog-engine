@@ -11,7 +11,7 @@ node run.mjs                # build, boot Folia, play, check
 node run.mjs --no-build     # the jar already in build/libs
 node run.mjs --jar <jar>    # any Dialog Engine jar
 node run.mjs --folia <jar>  # another server jar (a Paper one runs the same session on Paper)
-node run.mjs --keep         # leave build/folia behind
+node run.mjs --keep         # leave build/folia behind (build/paper for a Paper jar)
 ```
 
 It downloads a Folia build (cached in `integration/.cache`, gitignored), boots
@@ -33,6 +33,10 @@ sent 3,000 blocks away, so the two are in different regions. Then:
   dialog, a chest, quitting, and on Paper another world), `DialogClickEvent`
   named by `[event]` and fired by a drawn dialog with its settings,
   `DialogSettingChangeEvent`, and that each arrives on the player's own thread
+- openings: a late refresh from another thread reaching only the opening it was
+  for, page, dropdown and revision, a control the plugin answers itself, clicks
+  from an earlier opening being dropped, and a drawn dialog's controls still
+  working after a button that refreshes it
 - a clean stop
 
 Every `CHECK` line it prints is one thing a player saw. **The run also fails on

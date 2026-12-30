@@ -9,12 +9,14 @@ import ai.resourcepack.dialogruntime.DialogPlaceholders;
 import ai.resourcepack.dialogruntime.DialogRows;
 import ai.resourcepack.dialogruntime.DialogSlots;
 import ai.resourcepack.dialogruntime.DialogSorts;
+import ai.resourcepack.dialogruntime.DialogStamps;
 import ai.resourcepack.dialogruntime.DialogVariables;
 import ai.resourcepack.dialogruntime.Placeholders;
 import ai.resourcepack.common.scheduler.Tasks;
 import ai.resourcepack.common.quick.StandIn;
 import ai.resourcepack.dialogs.api.event.DialogClickEvent;
 import ai.resourcepack.dialogs.api.event.DialogCloseEvent;
+import ai.resourcepack.dialogs.api.event.DialogControlEvent;
 import ai.resourcepack.dialogs.api.event.DialogPageChangeEvent;
 import ai.resourcepack.dialogs.api.event.DialogSettingChangeEvent;
 import ai.resourcepack.dialogs.api.event.DialogSlotMoveEvent;
@@ -877,14 +879,33 @@ public final class DrawnDialogs {
 
     /** The page of a drawn dialog the player has on screen, as Studio names it, or empty. */
     public Optional<String> page(Player player) {
-        Shown shown = lastShown.get(player.getUniqueId());
+        return page(player.getUniqueId());
+    }
+
+    public Optional<String> page(UUID player) {
+        Shown shown = lastShown.get(player);
         return shown == null || !shown.live ? Optional.empty() : Optional.of(shown.page);
+    }
+
+    /** The setting whose dropdown one of a drawn dialog's pages is drawn with open, if it is such a page. */
+    public Optional<String> openDropdown(String drawnId, String page) {
+        Drawn d = dialogs.get(drawnId.toLowerCase(Locale.ROOT));
+        return d == null ? Optional.empty() : Optional.ofNullable(DialogStamps.openDropdown(page, d.vars::containsKey));
+    }
+
+    /**
+     * The pages the client may turn to by itself ({@link DrawnRegistry}): none
+     * while a plugin listens for page turns, which it would otherwise not hear.
+     */
+    private Set<String> instantPages(Drawn d) {
+        return DialogPageChangeEvent.getHandlerList().getRegisteredListeners().length > 0 ? Set.of()
+                : registry().instantPages(d.id, d.pages);
     }
 
     /** Whether some of a drawn dialog's pages turn on the client, without the server (DrawnRegistry). */
     public boolean pagesTurnInstantly(String drawnId) {
         Drawn d = dialogs.get(drawnId.toLowerCase(Locale.ROOT));
-        return d != null && !registry().instantPages(d.id, d.pages).isEmpty();
+        return d != null && !instantPages(d).isEmpty();
     }
 
     /** Every page of a drawn dialog, as Studio names them, first first. */
@@ -921,7 +942,7 @@ public final class DrawnDialogs {
         if (d == null) return false;
         Shown before = lastShown.get(player.getUniqueId());
         String start = session.startPage != null && d.pages.containsKey(session.startPage) ? session.startPage : d.first;
-        String page = reopened && before != null && before.drawn.equals(d.id) && d.pages.containsKey(before.page) ? before.page : start;
+        String page = !session.turning && reopened && before != null && before.drawn.equals(d.id) && d.pages.containsKey(before.page) ? before.page : start;
         return showPage(player, d, page, session);
     }
 
@@ -953,13 +974,16 @@ public final class DrawnDialogs {
         }
         // Links to pages the client already holds as they are turn there without
         // a round trip, once a restart has read them (DrawnRegistry).
-        Set<String> reach = registry().instantPages(d.id, d.pages);
+        Set<String> reach = instantPages(d);
         if (!reach.isEmpty()) {
             json = DrawnRegistry.swap(json, p -> reach.contains(p) ? DrawnRegistry.registryId(d.id, p) : null);
         }
         boolean permitted = d.permission == null || player.hasPermission(d.permission);
         lastShown.put(player.getUniqueId(), new Shown(d.id, page, session, nonce, permitted, System.currentTimeMillis(), true, json, rows, reach));
-        if (Platform.showJson(player, json, engine.plugin().getLogger())) {
+        // Which drawing this is, on the clicks that carry no nonce (DialogStamps): only on what is sent.
+        if (Platform.showJson(player, DialogStamps.stamp(json, session.opening.id(), session.opening.revision() + 1),
+                engine.plugin().getLogger())) {
+            session.opening.drawn(session.values);
             engine.replacedScreen(player);
             return true;
         }
@@ -1039,7 +1063,11 @@ public final class DrawnDialogs {
             Copy copy = e.getValue();
             Drawn d = dialogs.get(e.getKey());
             if (d == null || !copy.source.equals(d.pages.get(copy.page)) || !holds(copy.json, sent)) continue;
-            Shown adopted = new Shown(d.id, copy.page, copy.session, copy.nonce, true, System.currentTimeMillis(), true, copy.json, copy.rows, Set.of());
+            // Each press of the key opens it anew, and this click is the first the server hears of it.
+            Session opened = copy.session.again();
+            opened.opening.drawn(opened.values);
+            engine.remember(player, opened);
+            Shown adopted = new Shown(d.id, copy.page, opened, copy.nonce, true, System.currentTimeMillis(), true, copy.json, copy.rows, Set.of());
             lastShown.put(player.getUniqueId(), adopted);
             return adopted;
         }
@@ -1192,9 +1220,16 @@ public final class DrawnDialogs {
      * held it then) while they still hold the dialog's permission. An action
      * click also needs the drawing's nonce, and uses it up.
      */
-    public void click(Player player, String[] args) {
-        if (args.length == 0 || !engine.allowClick(player)) return;
+    public void click(Player player, String[] sentArgs) {
+        if (sentArgs.length == 0 || !engine.allowClick(player)) return;
         UUID uuid = player.getUniqueId();
+        // Which drawing it came from, taken off before anything reads the click.
+        // One made in a dialog that another was opened over while it was on its
+        // way is not a click on the new one.
+        DialogStamps.Click stamped = DialogStamps.read(CLICK + " " + String.join(" ", sentArgs));
+        String[] args = stamped.stamped() ? Arrays.copyOf(sentArgs, sentArgs.length - 1) : sentArgs;
+        Shown on = lastShown.get(uuid);
+        if (stamped.stamped() && on != null && on.live && on.session.opening.id() != stamped.opening()) return;
         Shown sent = adopt(player, args, lastShown.get(uuid));
         Drawn d = sent == null || !sent.live ? null : dialogs.get(sent.drawn);
         boolean act = args[0].equalsIgnoreCase("act");
@@ -1246,9 +1281,13 @@ public final class DrawnDialogs {
             String page = args[1].toLowerCase(Locale.ROOT);
             Tasks.now(engine.plugin(), player, () -> {
                 if (!page.equals(shown.page) && DialogPageChangeEvent.getHandlerList().getRegisteredListeners().length > 0) {
-                    DialogPageChangeEvent event = new DialogPageChangeEvent(player, d.id, shown.page, page);
+                    DialogPageChangeEvent event = new DialogPageChangeEvent(player, d.id, shown.page, page, shown.session.opening);
                     Bukkit.getPluginManager().callEvent(event);
-                    if (event.isCancelled()) return;
+                    if (event.isCancelled()) {
+                        // It stays as it is, unless the client has put its waiting screen over it.
+                        if (d.waits.contains(shown.page)) showPage(player, d, shown.page, shown.session);
+                        return;
+                    }
                 }
                 showPage(player, d, page, shown.session);
             });
@@ -1258,6 +1297,14 @@ public final class DrawnDialogs {
             if (!d.vars.getOrDefault(name, Set.of()).contains(value)) return;
             String page = args.length >= 4 ? args[3].toLowerCase(Locale.ROOT) : shown.page;
             Tasks.now(engine.plugin(), player, () -> {
+                if (DialogControlEvent.getHandlerList().getRegisteredListeners().length > 0) {
+                    String previous = lookup(player, d, shown.session.values).apply(name).orElse(null);
+                    DialogControlEvent event = new DialogControlEvent(player, shown.session.opening, shown.page, name, previous,
+                            value, page, stamped.stamped() && stamped.revision() < shown.session.opening.revision());
+                    Bukkit.getPluginManager().callEvent(event);
+                    // The plugin's to answer: nothing is kept, turned or drawn.
+                    if (event.isHandled()) return;
+                }
                 Optional<String> was = setting(player, name);
                 if (was.isEmpty()) was = Optional.ofNullable(d.defaults().get(name));
                 String old = was.orElse(null);
@@ -1290,16 +1337,15 @@ public final class DrawnDialogs {
             }
             if (n < 0 || n >= d.actions.size()) return;
             Tasks.on(engine.plugin(), player, () -> {
-                // The player's settings are values too, so an action can say {silent}.
-                Map<String, String> values = new LinkedHashMap<>(shown.session.values);
-                for (String var : d.vars.keySet()) variables().get(player, var).ifPresent(v -> values.putIfAbsent(var, v));
+                // The player's settings are values too, so an action can say {silent}: lent, not given (Session.lend).
                 // A row of a list somebody typed is their words still: named
                 // untrusted for this click, so a command takes it only as a name,
                 // it is escaped where it is printed, and a value [set] or [open]
                 // builds from it stays untrusted in turn.
                 Set<String> untrusted = new HashSet<>(shown.session.untrusted);
                 untrusted.addAll(shown.rows.typed());
-                Session session = shown.session.with(values, untrusted);
+                Session session = shown.session.with(shown.session.values, untrusted);
+                for (String var : d.vars.keySet()) variables().get(player, var).ifPresent(v -> session.lend(var, v));
                 ClickCtx ctx = new ClickCtx(engine, player, d.def, session, "act_" + n, Map.of(), null, null);
                 // A name the picture printed is the same name in the command: the
                 // row as it was shown, RP Engine's built-ins, PlaceholderAPI.
@@ -1310,7 +1356,7 @@ public final class DrawnDialogs {
                 // Named by its [event], filled from what the picture was: a list row's id is that row's.
                 List<String> list = new ArrayList<>(d.actions.get(n));
                 ctx.named(list);
-                DialogClickEvent event = new DialogClickEvent(ctx, list, settings(player, d.id), true);
+                DialogClickEvent event = new DialogClickEvent(ctx, list, settings(player, d.id), true, shown.session.opening);
                 Bukkit.getPluginManager().callEvent(event);
                 if (event.isCancelled()) ctx.finish();
                 else engine.run(ctx, list);

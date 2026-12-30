@@ -12,6 +12,9 @@ import org.bukkit.event.player.PlayerEvent;
  *
  * <p>Cancel it and the setting keeps its old value; the dialog is drawn again
  * showing that. The new value is always one the dialog offers.
+ *
+ * <p>For a plugin that keeps the state itself, or that wants every click and
+ * not only a change, there is {@link DialogControlEvent}, which comes first.
  */
 public final class DialogSettingChangeEvent extends PlayerEvent implements Cancellable {
 

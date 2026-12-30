@@ -70,6 +70,17 @@ public interface DialogEngineAPI {
     /** The id of the dialog the engine last showed the player, if it is still theirs. */
     Optional<String> current(Player player);
 
+    /**
+     * The player's dialog as one particular opening of it: what to keep while
+     * something is fetched for it, so the answer never lands on a dialog opened
+     * since. Empty when they have none. See {@link DialogOpening}.
+     *
+     * <p>A drawn dialog opened before the player has its pack is shown once the
+     * pack has loaded, and is not here until then. {@code
+     * DialogOpenEvent.getOpening()} has it as it opens, whenever that is.
+     */
+    Optional<DialogOpening> opening(Player player);
+
     /** The values the player's current dialog was drawn with: its placeholders, then what they typed. */
     Map<String, String> values(Player player);
 
