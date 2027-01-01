@@ -42,6 +42,8 @@ repositories {
 
 dependencies {
     compileOnly 'org.spigotmc:spigot-api:1.21.8-R0.1-SNAPSHOT'
+    // The server's own at runtime: PackClears reads what goes out to a player.
+    compileOnly 'io.netty:netty-transport:4.2.7.Final'
     // PlaceholderAPI: compileOnly, and only PapiExpansion names it, so a
     // server without it loads this plugin as before.
     compileOnly 'me.clip:placeholderapi:2.11.6'

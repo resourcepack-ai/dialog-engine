@@ -234,8 +234,8 @@ public final class Engine implements DialogEngineAPI {
 
     /** Players whose join waits for another plugin's pack to reach them first. */
     private final java.util.Set<UUID> awaitingOthers = ConcurrentHashMap.newKeySet();
-    /** Per player, the other plugins' packs ours have already been sent again above. */
-    private final Map<UUID, java.util.Set<UUID>> raisedOver = new ConcurrentHashMap<>();
+    /** Whether ours goes back above another plugin's pack that has just arrived. */
+    private final RaiseRules raises = new RaiseRules();
     /**
      * Players whose game loaded another plugin of ours' pack after ours (MC
      * GUI sends its own again before a page): theirs is on top and replaces
@@ -249,6 +249,10 @@ public final class Engine implements DialogEngineAPI {
     /** Sends the drawn dialog pack to a player joining, when there is one they should have. */
     public void sendDrawnPack(Player player) {
         drawnPack.tellOnJoin(player);
+        PackClears.watch(player, pack -> DrawnPack.isPack(pack)
+                || ai.resourcepack.common.shader.SiblingPacks.fromSibling(plugin, pack), at -> {
+            if (plugin.isEnabled()) Tasks.on(plugin, player, () -> packsCleared(player, at));
+        });
         if (!drawnPack.onJoin()) return;
         joinedAt.put(player.getUniqueId(), System.currentTimeMillis());
         if (drawnPack.merged() || joinOrder().waits()) {
@@ -290,9 +294,9 @@ public final class Engine implements DialogEngineAPI {
 
     /**
      * Another plugin's pack reached a player. If ours was waiting for it,
-     * ours goes now, on top. If ours went first, it goes again, on top, once
-     * per pack per player so two plugins doing the same cannot take turns
-     * forever. Another plugin of ours stacks beside it and never takes it
+     * ours goes now, on top. If ours went first, it goes again, on top, unless
+     * theirs only ever answers ours ({@link RaiseRules}), so two plugins doing
+     * the same cannot take turns forever. Another plugin of ours stacks beside it and never takes it
      * off, so ours is not sent again then, only marked {@link #buried}.
      */
     private void otherPack(Player player, UUID pack, String status) {
@@ -313,7 +317,7 @@ public final class Engine implements DialogEngineAPI {
             if (drawnPack.sentTo(player)) buried.add(player.getUniqueId());
             return;
         }
-        if (!raisedOver.computeIfAbsent(player.getUniqueId(), k -> ConcurrentHashMap.newKeySet()).add(pack)) return;
+        if (!raises.allows(player.getUniqueId(), pack, System.currentTimeMillis())) return;
         if (awaitingOthers.remove(player.getUniqueId())) {
             // The pack this join waited for: ours now, above it, for one loading screen.
             joinOrder().waited(true);
@@ -323,6 +327,7 @@ public final class Engine implements DialogEngineAPI {
         if (drawnPack.sentTo(player)) {
             Tasks.on(plugin, player, () -> {
                 if (player.isOnline() && drawnPack.resend(player)) {
+                    raises.raised(player.getUniqueId(), System.currentTimeMillis());
                     plugin.getLogger().info(Messages.console("pack-sent-again", "player", player.getName()));
                     Long joined = joinedAt.get(player.getUniqueId());
                     if (joined != null && System.currentTimeMillis() - joined < JOIN_WINDOW_MILLIS && joinOrder().sawLate()) {
@@ -330,6 +335,18 @@ public final class Engine implements DialogEngineAPI {
                     }
                 }
             });
+        }
+    }
+
+    /** The id {@link RaiseRules} knows "every pack taken off" by. */
+    private static final UUID EVERY_PACK = new UUID(0, 0);
+
+    /** Another plugin took every pack off a player, this one included, and put none of its own on. */
+    private void packsCleared(Player player, long at) {
+        UUID id = player.getUniqueId();
+        if (player.isOnline() && drawnPack.sentTo(player) && !raises.raisedSince(id, at) && raises.allows(id, EVERY_PACK, System.currentTimeMillis())
+                && drawnPack.resend(player)) {
+            raises.raised(id, System.currentTimeMillis());
         }
     }
 
@@ -346,6 +363,7 @@ public final class Engine implements DialogEngineAPI {
             otherPack(player, pack, status);
             return;
         }
+        raises.heard(player.getUniqueId(), System.currentTimeMillis());
         switch (status) {
             case "SUCCESSFULLY_LOADED" -> {
                 raising.remove(player.getUniqueId());
@@ -507,7 +525,7 @@ public final class Engine implements DialogEngineAPI {
         drawnPack.forget(player);
         awaitingOthers.remove(player.getUniqueId());
         joinedAt.remove(player.getUniqueId());
-        raisedOver.remove(player.getUniqueId());
+        raises.forget(player.getUniqueId());
         buried.remove(player.getUniqueId());
         raising.remove(player.getUniqueId());
         waitingForPack.remove(player.getUniqueId());
